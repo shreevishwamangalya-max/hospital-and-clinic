@@ -47,15 +47,16 @@ patientRoutes.get('/:id',async c=>{const patient=await read(c.env.DB,c.get('hosp
 patientRoutes.post('/',async c=>{
  const input=createSchema.safeParse(await c.req.json());if(!input.success)return c.json(errors(input),400);
  const p=input.data,db=c.env.DB,h=c.get('hospitalId'),n=nameKey(p.full_name),ph=phoneKey(p.phone||'');
+ const fingerprint=p.request_id?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(p))))).map(x=>x.toString(16).padStart(2,'0')).join(''):null;
  if(p.request_id){
   const prior=await db.prepare('SELECT id,request_fingerprint FROM patients WHERE hospital_id=? AND request_id=?').bind(h,p.request_id).first<{id:string,request_fingerprint:string}>();
-  if(prior){if(prior.request_fingerprint!==JSON.stringify(p))return c.json({error:'This registration reference was already used. Start a new registration.'},409);const patient=await read(db,h,prior.id);return c.json({id:prior.id,mrn:patient?.mrn,patient,replayed:true},200)}
+  if(prior){if(prior.request_fingerprint!==fingerprint)return c.json({error:'This registration reference was already used. Start a new registration.'},409);const patient=await read(db,h,prior.id);return c.json({id:prior.id,mrn:patient?.mrn,patient,replayed:true},200)}
  }
  const id=crypto.randomUUID(),mrn='PT-'+id.replace(/-/g,'').slice(0,12).toUpperCase();
  const inserted=await db.prepare('INSERT INTO patients(id,hospital_id,mrn,full_name,phone,birth_date,sex,address,age_years,age_recorded_on,emergency_name,emergency_phone,name_key,phone_key,duplicate_reason,request_id,request_fingerprint) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (? IS NOT NULL OR NOT EXISTS (SELECT 1 FROM patients WHERE hospital_id=? AND '+match+')) ON CONFLICT DO NOTHING')
- .bind(id,h,mrn,p.full_name,p.phone,p.birth_date,p.sex,p.address,p.age_years,p.age_years!==null?new Date().toISOString().slice(0,10):null,p.emergency_name,p.emergency_phone,n,ph,p.duplicate_reason,p.request_id||null,p.request_id?JSON.stringify(p):null,p.duplicate_reason,h,n,ph).run();
+ .bind(id,h,mrn,p.full_name,p.phone,p.birth_date,p.sex,p.address,p.age_years,p.age_years!==null?new Date().toISOString().slice(0,10):null,p.emergency_name,p.emergency_phone,n,ph,p.duplicate_reason,p.request_id||null,fingerprint,p.duplicate_reason,h,n,ph).run();
  if(!inserted.meta.changes){
-  if(p.request_id){const prior=await db.prepare('SELECT id,request_fingerprint FROM patients WHERE hospital_id=? AND request_id=?').bind(h,p.request_id).first<{id:string,request_fingerprint:string}>();if(prior){if(prior.request_fingerprint!==JSON.stringify(p))return c.json({error:'Registration reference already used'},409);const patient=await read(db,h,prior.id);return c.json({id:prior.id,mrn:patient?.mrn,patient,replayed:true},200)}}
+  if(p.request_id){const prior=await db.prepare('SELECT id,request_fingerprint FROM patients WHERE hospital_id=? AND request_id=?').bind(h,p.request_id).first<{id:string,request_fingerprint:string}>();if(prior){if(prior.request_fingerprint!==fingerprint)return c.json({error:'Registration reference already used'},409);const patient=await read(db,h,prior.id);return c.json({id:prior.id,mrn:patient?.mrn,patient,replayed:true},200)}}
   const matches=await candidates(db,h,n,ph,'');if(matches.length)return c.json({error:'Possible existing patient. Review these records before registering another person.',code:'POSSIBLE_DUPLICATE',matches},409);
   return c.json({error:'Registration conflict. Please try again.'},409);
  }

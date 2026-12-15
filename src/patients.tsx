@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 export type Patient={id:string;mrn:string;full_name:string;phone:string|null;birth_date?:string|null;sex?:string|null;address?:string|null;age_years?:number|null;age_recorded_on?:string|null;emergency_name?:string|null;emergency_phone?:string|null;version:number};
 type SearchResult={items:Patient[];page:number;has_more:boolean};
 type Fields={full_name:string;phone:string;birth_date:string;age_years:string;sex:string;address:string;emergency_name:string;emergency_phone:string};
-type Payload=Omit<Fields,'age_years'>&{age_years:number|null;duplicate_reason:string|null;request_id?:string;version?:number;sex:string|null};
+type Payload=Omit<Fields,'age_years'|'sex'>&{age_years:number|null;duplicate_reason:string|null;request_id?:string;version?:number;sex:string|null};
 class PatientError extends Error{constructor(message:string,readonly code?:string,readonly matches:Patient[]=[]){super(message)}}
 async function api<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
  const res=await fetch('/api/patients'+path,{method,headers:{Authorization:'Bearer '+sessionStorage.getItem('clinic-development-token'),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal});
