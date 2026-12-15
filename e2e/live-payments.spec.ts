@@ -31,3 +31,15 @@ test('live pharmacy: real WebSocket delivery after prescription issuance',async(
  expect((await request.post('/api/prescriptions/'+rx.id+'/issue',{headers,data:{version:2,delivery:'pharmacy',confirmed:true,allergy_version:0}})).status()).toBe(200);
  await expect(page.locator('.order').filter({hasText:p.full_name})).toBeVisible({timeout:6000});
 });
+
+test('payment browser: consultation fee, hosted QR and cash blocked until verified',async({page,request})=>{
+ const p=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Payment Browser Patient'}});const patient=(await p.json()).patient;
+ const d=await request.post('/api/appointments/doctors',{headers,data:{name:'Synthetic Payment Browser Doctor'}});const doctor=(await d.json()).id;
+ const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ expect((await request.put('/api/appointments/doctors/'+doctor+'/schedule',{headers,data:{day,opens_at:'00:00',closes_at:'23:59',slot_minutes:15}})).status()).toBe(200);
+ const a=await request.post('/api/appointments',{headers,data:{patient_id:patient.id,doctor_id:doctor,kind:'walk_in',request_id:crypto.randomUUID()}});expect(a.status()).toBe(201);const appointment=(await a.json()).appointment;
+ await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Appointments/}).click();
+ const card=page.locator('.appointment-card').filter({hasText:patient.full_name});await card.getByRole('button',{name:'Consultation payment'}).click();await card.getByLabel('Confirmed fee (₹)').fill('500');await card.getByRole('button',{name:'Confirm invoice amount'}).click();await card.getByLabel('Patient mobile for payment link').fill('9999999999');await card.getByLabel('Patient agrees to share this number with Cashfree for payment.').check();await card.getByRole('button',{name:'Create payment QR / link'}).click();await expect(card.getByAltText('Scan Cashfree payment link QR')).toBeVisible({timeout:15000});await expect(card.getByRole('button',{name:'Record consultation cash'})).toHaveCount(0);
+ const s=(await (await request.get(root+'/consultation/'+appointment.id,{headers})).json());await request.post('http://127.0.0.1:8791/test/'+s.link.id,{headers:{'x-test-secret':secret},data:{link_status:'PAID',link_amount_paid:500}});
+ await card.getByRole('button',{name:'Verify with Cashfree'}).click();await expect(card.getByText(/Payment recorded · Cashfree verified/)).toBeVisible();
+});
