@@ -78,3 +78,6 @@ See PHARMACY.md: supplier batch receipts, FEFO previews, atomic dispensing, part
 
 ## Historical records expansion
 See DOCUMENTS.md: patient-scoped upload and viewer, original-byte preservation, optional paper-scan generation, lossless storage compression, duplicate detection, metadata correction and archival. Production file safety and access controls remain release gates.
+
+## Live and payments
+See PAYMENTS-LIVE.md: clinic-scoped WebSockets and Cashfree sandbox payment links, QR, verified receipts and collection reports. Merchant sandbox validation and live authorization remain pending.

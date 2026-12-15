@@ -96,4 +96,16 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM documents WHERE id='d1'")
 
+    def test_payment_receipts_conflict(self):
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
+        self.db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_name,starts_at) VALUES('a1','demo-clinic','p1','Synthetic','2031-01-01T00:00:00Z')")
+        self.db.execute("INSERT INTO payment_invoices(id,hospital_id,kind,reference_id,patient_id,amount_paise) VALUES('i1','demo-clinic','consultation','a1','p1',50000)")
+        self.db.execute("INSERT INTO payment_links(id,hospital_id,invoice_id,request_id,phone) VALUES('l1','demo-clinic','i1','r1','9999999999')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise) VALUES('r1','demo-clinic','i1','cash',50000)")
+        self.db.execute("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise,link_id) VALUES('r2','demo-clinic','i1','cashfree',50000,'l1')")
+        self.assertEqual(self.db.execute("SELECT state FROM payment_links WHERE id='l1'").fetchone(),('paid',))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE payment_invoices SET amount_paise=1 WHERE id='i1'")
+
 if __name__=='__main__': unittest.main()

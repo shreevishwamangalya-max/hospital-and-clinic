@@ -38,3 +38,6 @@ See PHARMACY.md. Inventory and dispensing core implemented; payment, GST, full r
 
 ## Historical documents expansion
 See DOCUMENTS.md. Upload, private storage and in-app rendering implemented; malware isolation/scanning, clinical readability/device acceptance, legacy migration, retention and production authorization remain open.
+
+## Live and payments
+See PAYMENTS-LIVE.md. No production Cashfree; mock CI only, real sandbox acceptance, permissions, refunds and settlement reconciliation pending.

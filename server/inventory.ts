@@ -69,7 +69,7 @@ inventoryRoutes.post('/sales/:id/cash',async c=>{
  const p=z.object({confirmed:z.literal(true)}).safeParse(await c.req.json());if(!p.success)return c.json({error:'Confirm cash physically received'},400);
  const h=c.get('hospitalId'),db=c.env.DB,id=c.req.param('id'),s=await db.prepare('SELECT total_paise FROM pharmacy_sales WHERE hospital_id=? AND id=?').bind(h,id).first<{total_paise:number}>();if(!s)return c.json({error:'Bill not found'},404);
  const prior=await db.prepare('SELECT id FROM pharmacy_cash_receipts WHERE hospital_id=? AND sale_id=?').bind(h,id).first();if(prior)return c.json({sale:await sale(db,h,id),replayed:true});
- const r=await db.prepare("INSERT INTO pharmacy_cash_receipts(id,hospital_id,sale_id,amount_paise) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM pharmacy_returns r JOIN pharmacy_sale_lines l ON l.id=r.sale_line_id AND l.hospital_id=r.hospital_id WHERE l.hospital_id=? AND l.sale_id=?) ON CONFLICT DO NOTHING").bind(uuid(),h,id,s.total_paise,h,id).run();
+ let r;try{r=await db.prepare("INSERT INTO pharmacy_cash_receipts(id,hospital_id,sale_id,amount_paise) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM pharmacy_returns r JOIN pharmacy_sale_lines l ON l.id=r.sale_line_id AND l.hospital_id=r.hospital_id WHERE l.hospital_id=? AND l.sale_id=?) ON CONFLICT DO NOTHING").bind(uuid(),h,id,s.total_paise,h,id).run()}catch{return c.json({error:'Online payment active or payment already recorded; verify first'},409)}
  if(!r.meta.changes&&!await db.prepare('SELECT id FROM pharmacy_cash_receipts WHERE hospital_id=? AND sale_id=?').bind(h,id).first())return c.json({error:'This bill has a return credit. Reconcile it manually before recording payment.'},409);
  return c.json({sale:await sale(db,h,id),replayed:!r.meta.changes});
 });
