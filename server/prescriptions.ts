@@ -84,7 +84,7 @@ orderRoutes.post('/:id/status',async c=>{
  const p=z.object({version,status:z.enum(['received','clarification','preparing']),reason:z.string().trim().min(3).max(1000).optional(),reviewed:z.boolean().optional()}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
  const h=c.get('hospitalId'),db=c.env.DB,o=await db.prepare('SELECT status,version,prescription_id FROM pharmacy_orders WHERE hospital_id=? AND id=?').bind(h,c.req.param('id')).first<{status:string;version:number;prescription_id:string|null}>();if(!o)return c.json({error:'Order not found'},404);
  if(!o.prescription_id)return c.json({error:'Legacy orders are read-only; use a visit-linked prescription'},409);
- const d=p.data,allowed:Record<string,string[]>={sent:['received','clarification'],received:['preparing','clarification'],preparing:['clarification']};
+ const d=p.data,allowed:Record<string,string[]>={sent:['received','clarification'],received:['preparing','clarification'],preparing:[]};
  if(o.version!==d.version||!allowed[o.status]?.includes(d.status))return c.json({error:'Order changed or invalid transition'},409);
  if(d.status==='clarification'&&!d.reason)return c.json({error:'Enter the clarification required from the prescriber'},400);
  if(d.status==='preparing'&&!d.reviewed)return c.json({error:'Review the original handwritten instructions before preparing'},400);
