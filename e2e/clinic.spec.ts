@@ -37,8 +37,8 @@ test('API: auth, registration, booking, patient history, R2 ink round trip, stat
  expect((await update('preparing',2)).status()).toBe(400);
  expect((await update('preparing',2,true)).status()).toBe(200);
  expect((await request.post('/api/pharmacy/medicines',{headers,data:{name:'Synthetic inventory item',quantity:-1,reorder_level:5}})).status()).toBe(400);
- const m=await request.post('/api/pharmacy/medicines',{headers,data:{name:'Synthetic inventory item',quantity:25,reorder_level:5}});expect(m.status()).toBe(201);
- const medicines=await (await request.get('/api/pharmacy/medicines',{headers})).json();expect(medicines.items.some((m:any)=>m.quantity===25)).toBeTruthy();
+ const m=await request.post('/api/pharmacy/medicines',{headers,data:{name:'Synthetic inventory item',quantity:0,reorder_level:5}});expect(m.status()).toBe(201);
+ const medicines=await (await request.get('/api/pharmacy/medicines',{headers})).json();expect(medicines.items.some((x:any)=>x.name==='Synthetic inventory item'&&x.quantity===0)).toBeTruthy();
 });
 test('browser: synthetic patient registration, search, consultation, handwritten send, pharmacy retrieval',async({page})=>{
  await page.goto('/');

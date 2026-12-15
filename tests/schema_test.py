@@ -69,4 +69,16 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE prescriptions SET state='cancelled',version=3 WHERE id='r1'")
 
+    def test_batch_receipt_and_immutable_ledger(self):
+        self.db.execute("INSERT INTO medicines(id,hospital_id,name) VALUES('m1','demo-clinic','Synthetic')")
+        self.db.execute("INSERT INTO suppliers(id,hospital_id,name) VALUES('s1','demo-clinic','Synthetic supplier')")
+        self.db.execute("INSERT INTO stock_batches(id,hospital_id,medicine_id,supplier_id,batch_no,expiry_day,received_qty,cost_paise,price_paise,invoice_ref,request_id,request_hash) VALUES('b1','demo-clinic','m1','s1','B1','2031-01-01',5,100,200,'I1','r1','hash')")
+        self.assertEqual(self.db.execute("SELECT quantity FROM stock_batches WHERE id='b1'").fetchone(),(5,))
+        self.db.execute("INSERT INTO stock_movements(id,hospital_id,batch_id,delta,kind,reference_id) VALUES('w1','demo-clinic','b1',-2,'writeoff','w1')")
+        self.assertEqual(self.db.execute("SELECT quantity FROM medicines WHERE id='m1'").fetchone(),(3,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO stock_movements(id,hospital_id,batch_id,delta,kind,reference_id) VALUES('w2','demo-clinic','b1',-4,'writeoff','w2')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM stock_movements WHERE id='w1'")
+
 if __name__=='__main__': unittest.main()

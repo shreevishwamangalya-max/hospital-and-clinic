@@ -32,3 +32,6 @@ See CONSULTATIONS.md. Core notebook and finalized-record integrity implemented; 
 
 ## Prescription notepad expansion
 See PRESCRIPTIONS.md. Visit linkage, immutable issuance and pharmacy handoff implemented; clinician identity, legal signing, real-device testing, clinical approval, real-time delivery and safe dispensing remain open.
+
+## Pharmacy expansion
+See PHARMACY.md. Inventory and dispensing core implemented; payment, GST, full reconciliation, independent safety/authorization and deployment remain open.

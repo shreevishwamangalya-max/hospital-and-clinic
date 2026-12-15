@@ -72,3 +72,6 @@ See CONSULTATIONS.md for the visit notebook, patient timeline, allergies, draft 
 
 ## Medicine notepad expansion
 See PRESCRIPTIONS.md: visit-linked drafts, original handwriting, issue/send or record-only, pharmacy acknowledgement, clarification and cancellation. Live delivery and stock ledger remain separate.
+
+## Pharmacy expansion
+See PHARMACY.md: supplier batch receipts, FEFO previews, atomic dispensing, partial supply, bills, manual cash, quarantined returns and daily reports. Cashfree, production authorization and clinical acceptance remain pending.

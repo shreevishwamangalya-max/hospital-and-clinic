@@ -5,6 +5,7 @@ import { patientRoutes } from './server/patients';
 import { appointmentRoutes } from './server/appointments';
 import { consultationRoutes } from './server/consultations';
 import { prescriptionRoutes, orderRoutes } from './server/prescriptions';
+import { inventoryRoutes } from './server/inventory';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -28,9 +29,5 @@ app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
 app.route('/api/prescriptions', prescriptionRoutes);
 app.route('/api/pharmacy/orders', orderRoutes);
-app.get('/api/pharmacy/medicines',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM medicines WHERE hospital_id=? ORDER BY name LIMIT 200').bind(c.get('hospitalId')).all()).results}));
-app.post('/api/pharmacy/medicines',async c=>{
- const d=await parse(c.req.raw,z.object({name:z.string().min(2),strength:z.string().optional(),quantity:z.number().int().min(0),reorder_level:z.number().int().min(0)}));
- const id=uuid();await c.env.DB.prepare('INSERT INTO medicines(id,hospital_id,name,strength,quantity,reorder_level) VALUES(?,?,?,?,?,?)').bind(id,c.get('hospitalId'),d.name,d.strength||null,d.quantity,d.reorder_level).run();return c.json({id},201);
-});
+app.route('/api/pharmacy', inventoryRoutes);
 export default app;
