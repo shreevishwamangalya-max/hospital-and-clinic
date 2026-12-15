@@ -98,7 +98,8 @@ class SchemaTests(unittest.TestCase):
 
     def test_payment_receipts_conflict(self):
         self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
-        self.db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_name,starts_at) VALUES('a1','demo-clinic','p1','Synthetic','2031-01-01T00:00:00Z')")
+        self.db.execute("INSERT INTO doctors(id,hospital_id,name,name_key) VALUES('doc1','demo-clinic','Synthetic','synthetic')")
+        self.db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day) VALUES('a1','demo-clinic','p1','doc1','Synthetic','2031-01-01T00:00:00Z','2031-01-01T00:15:00Z','2031-01-01')")
         self.db.execute("INSERT INTO payment_invoices(id,hospital_id,kind,reference_id,patient_id,amount_paise) VALUES('i1','demo-clinic','consultation','a1','p1',50000)")
         self.db.execute("INSERT INTO payment_links(id,hospital_id,invoice_id,request_id,phone) VALUES('l1','demo-clinic','i1','r1','9999999999')")
         with self.assertRaises(sqlite3.IntegrityError):
