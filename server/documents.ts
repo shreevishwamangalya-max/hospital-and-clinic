@@ -15,7 +15,17 @@ const row=(db:D1Database,h:string,p:string,id:string)=>db.prepare('SELECT * FROM
 const info=(db:D1Database,h:string,p:string,id:string)=>db.prepare('SELECT '+fields+' FROM documents WHERE hospital_id=? AND patient_id=? AND id=?').bind(h,p,id).first();
 const bad=(r:{error:{issues:{message:string}[]}})=>({error:r.error.issues[0]?.message||'Check document details'});
 // This is a bounded file-signature check, not malware scanning or full PDF validation.
-function pdfEnvelope(b:ArrayBuffer){const a=new Uint8Array(b),dec=new TextDecoder();return /^%PDF-[12]\.\d/.test(dec.decode(a.subarray(0,12)))&&/%%EOF[\s\x00]*$/.test(dec.decode(a.subarray(Math.max(0,a.length-2048))))}
+function pdfEnvelope(b:ArrayBuffer){
+ const a=new Uint8Array(b),dec=new TextDecoder();if(!/^%PDF-[12]\.\d/.test(dec.decode(a.subarray(0,12))))return false;
+ const tail=dec.decode(a.subarray(Math.max(0,a.length-4096))),end=/startxref\s+(\d+)\s+%%EOF[\s\x00]*$/.exec(tail);
+ if(!end)return false;const offset=Number(end[1]);if(!Number.isSafeInteger(offset)||offset<8||offset>=a.length)return false;
+ return /^(?:xref\s|\d+\s+\d+\s+obj\b)/.test(dec.decode(a.subarray(offset,offset+128)));
+}
+async function boundedRead(stream:ReadableStream<Uint8Array>,expected:number){
+ if(expected<20||expected>maxBytes)throw Error('Stored size outside document limit');
+ const reader=stream.getReader(),result=new Uint8Array(expected);let n=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;if(n+value.byteLength>expected)throw Error('Stored bytes exceed recorded size');result.set(value,n);n+=value.byteLength}if(n!==expected)throw Error('Incomplete stored bytes');return result.buffer}catch(e){await reader.cancel().catch(()=>{});throw e}finally{reader.releaseLock()}
+}
 documentRoutes.get('/patients/:patientId',async c=>{
  const h=c.get('hospitalId'),p=c.req.param('patientId'),db=c.env.DB;if(!await patient(db,h,p))return c.json({error:'Patient not found'},404);
  const page=Number(c.req.query('page')||1),archived=c.req.query('archived')==='1',q=(c.req.query('q')||'').trim().slice(0,200);if(!Number.isInteger(page)||page<1||page>100000)return c.json({error:'Invalid page'},400);
@@ -52,7 +62,7 @@ documentRoutes.get('/patients/:patientId/:id/content',async c=>{
  if(!d||d.archived_at)return c.json({error:'Document not found'},404);
  if(d.original_bytes===null||d.stored_bytes===null)return c.json({error:'Legacy document requires migration and verification'},409);
  const obj=await c.env.DOCUMENTS.get(d.object_key);if(!obj||obj.size!==d.stored_bytes)return c.json({error:'Document storage integrity failure'},503);
- const bytes=d.encoding==='gzip'?await new Response(obj.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await obj.arrayBuffer();
+ let bytes:ArrayBuffer;try{bytes=await boundedRead(d.encoding==='gzip'?obj.body.pipeThrough(new DecompressionStream('gzip')):obj.body,d.original_bytes)}catch{return c.json({error:'Document storage integrity failure'},503)}
  if(bytes.byteLength!==d.original_bytes||await digest(bytes)!==d.sha256)return c.json({error:'Document integrity check failed'},503);
  await db.prepare("INSERT INTO audit_events(id,hospital_id,actor,operation,entity_type,entity_id) VALUES(?,?,'development-bootstrap','document.read','document',?)").bind(crypto.randomUUID(),h,id).run();
  return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="medical-record.pdf"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'",'Cross-Origin-Resource-Policy':'same-origin'}});

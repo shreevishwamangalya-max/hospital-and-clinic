@@ -18,6 +18,7 @@ test('PDF API: lossless compression, duplicate retries, byte identity, scope, me
  expect((await request.get('/api/documents/patients/'+other,{headers})).status()).toBe(404);
  expect((await upload(request,other,bytes)).status()).toBe(404);
  expect((await upload(request,p.id,Buffer.from('not a PDF: synthetic invalid file'))).status()).toBe(400);
+ expect((await upload(request,p.id,Buffer.from('%PDF-1.7\nsynthetic fake payload\nstartxref\n10\n%%EOF'))).status()).toBe(400);
  expect((await upload(request,p.id,bytes,{...meta,reviewed:false})).status()).toBe(400);
  expect((await upload(request,p.id,bytes,{...meta,record_day:'2025-02-30'})).status()).toBe(400);
  const first=await upload(request,p.id,bytes);expect(first.status()).toBe(201);const d=(await first.json()).document;expect(d.original_bytes).toBe(bytes.length);expect(d.stored_bytes).toBeLessThan(bytes.length);expect(d.page_count).toBe(2);expect(d.patient_id).toBe(p.id);
@@ -64,4 +65,12 @@ test('browser: create PDF from paper scan image without external service',async(
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();await page.getByLabel('Search patients').fill(p.mrn);await page.getByRole('button',{name:'Historical records for '+p.full_name}).click();await page.getByRole('button',{name:'Add historical PDF'}).click();await page.getByRole('button',{name:'Create from scan images'}).click();
  await page.getByLabel('Document title').fill('Synthetic paper scan');await page.getByLabel('Choose JPEG or PNG pages').setInputFiles({name:'scan.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});await page.getByRole('button',{name:'Prepare PDF preview'}).click();await expect(page.getByText('1 of 1 pages viewed.')).toBeVisible({timeout:20000});await page.getByLabel('I checked every page against the source and confirmed the correct patient.').check();await page.getByRole('button',{name:'Save historical PDF'}).click();await expect(page.getByText(/Historical PDF saved/)).toBeVisible();
  const list=await (await request.get('/api/documents/patients/'+p.id,{headers})).json();expect(list.items[0].origin).toBe('paper_scan');expect(list.items[0].page_count).toBe(1);
+});
+
+test('PDF upload larger than the normal JSON API limit',async({request})=>{
+ const p=await patient(request,'Synthetic PDF Large File Patient'),small=await fixture('Synthetic large file'),at=small.lastIndexOf('startxref');
+ expect(at).toBeGreaterThan(0);
+ const bytes=Buffer.concat([small.subarray(0,at),Buffer.from(' '.repeat(3000000)),small.subarray(at)]);
+ const r=await upload(request,p.id,bytes);expect(r.status()).toBe(201);const d=(await r.json()).document;expect(d.original_bytes).toBe(bytes.length);expect(d.stored_bytes).toBeLessThan(bytes.length);
+ const saved=await request.get('/api/documents/patients/'+p.id+'/'+d.id+'/content',{headers});expect(saved.status()).toBe(200);expect(await saved.body()).toEqual(bytes);
 });
