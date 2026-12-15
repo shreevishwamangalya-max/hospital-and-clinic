@@ -11,3 +11,6 @@ Incoming orders refresh every 10 seconds. Open the exact original pages and ackn
 
 ## Release gates
 Synthetic data only. Individual prescriber identity, verified signing, permission checks, real iPad testing, clinical acceptance, full dispensing and batch ledger, real-time Durable Objects delivery, printing/sharing and recovery tests remain open. A confirmation or integrity hash is not a verified electronic signature. See CI for actual test results.
+
+## Consultation coordination
+An active medicine note locks the consultation's clinician display name. A consultation cannot be finalized while a medicine draft is still pending; issue it to pharmacy, issue record-only, or explicitly discard the saved draft. The server checks these conditions atomically with the consultation update.

@@ -11,6 +11,8 @@ test('medicine API: visit linkage, immutable issuance, retry, allergy review, cl
  expect((await post('/prescriptions',{encounter_id:'missing-encounter',request_id:crypto.randomUUID()})).status()).toBe(404);
  const start={encounter_id:encounter.id,request_id:crypto.randomUUID()};
  const created=await post('/prescriptions',start);expect(created.status()).toBe(201);const rx=(await created.json()).prescription;expect(rx.patient_id).toBe(patient.id);expect(rx.doctor_name).toBe(doc);
+ expect((await put('/consultations/'+encounter.id,{version:1,doctor_name:'Synthetic Different Doctor',clinical:{notes:'Test'},ink:[[]]})).status()).toBe(409);
+ expect((await post('/consultations/'+encounter.id+'/finalize',{version:1,confirmed:true})).status()).toBe(409);
  const retry=await post('/prescriptions',start);expect(retry.status()).toBe(200);expect((await retry.json()).prescription.id).toBe(rx.id);
  const duplicate=await post('/prescriptions',{...start,request_id:crypto.randomUUID()});expect((await duplicate.json()).prescription.id).toBe(rx.id);
  const issue=(version:number,delivery='pharmacy',allergy_version=0)=>post('/prescriptions/'+rx.id+'/issue',{version,delivery,allergy_version,confirmed:true});

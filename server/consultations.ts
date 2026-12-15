@@ -70,6 +70,7 @@ consultationRoutes.put('/:id',async c=>{
  const inkRaw=JSON.stringify(p.ink);if(inkRaw.length>1800000)return c.json({error:'Handwriting too large. Use a shorter note or a new visit.'},413);
  const inkHash=await hash(inkRaw),clinicalRaw=JSON.stringify(p.clinical);
  if(e.appointment_id&&p.doctor_name!==e.doctor_name)return c.json({error:'Doctor identity is fixed for a queue-linked visit'},409);
+ if(p.doctor_name!==e.doctor_name&&await db.prepare("SELECT id FROM prescriptions WHERE hospital_id=? AND encounter_id=? AND state IN ('draft','issued')").bind(h,e.id).first())return c.json({error:'Doctor identity cannot change while a medicine note is active'},409);
  if(e.version!==p.version){
   if(e.version===p.version+1&&e.ink_hash===inkHash&&e.clinical_json===clinicalRaw&&e.doctor_name===p.doctor_name)return c.json({encounter:display(e),replayed:true});
   return c.json({error:'Draft changed elsewhere. Reopen the saved record; do not overwrite it.',code:'STALE_DRAFT'},409);
@@ -77,7 +78,7 @@ consultationRoutes.put('/:id',async c=>{
  // Immutable object keys avoid a stale request overwriting another draft's ink.
  const objectKey=h+'/consultations/'+e.id+'/'+inkHash+'.json';
  if(inkHash!==e.ink_hash)await c.env.DOCUMENTS.put(objectKey,inkRaw,{httpMetadata:{contentType:'application/json'}});
- const r=await db.prepare("UPDATE encounters SET doctor_name=?,chief_complaint=?,notes=?,clinical_json=?,ink_key=?,ink_hash=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND id=? AND version=? AND state='draft'").bind(p.doctor_name,p.clinical.chief_complaint,p.clinical.notes,clinicalRaw,objectKey,inkHash,h,e.id,p.version).run();
+ const r=await db.prepare("UPDATE encounters SET doctor_name=?,chief_complaint=?,notes=?,clinical_json=?,ink_key=?,ink_hash=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND id=? AND version=? AND state='draft' AND (doctor_name=? OR NOT EXISTS(SELECT 1 FROM prescriptions r WHERE r.hospital_id=encounters.hospital_id AND r.encounter_id=encounters.id AND r.state IN ('draft','issued')))").bind(p.doctor_name,p.clinical.chief_complaint,p.clinical.notes,clinicalRaw,objectKey,inkHash,h,e.id,p.version,p.doctor_name).run();
  if(!r.meta.changes)return c.json({error:'Draft changed elsewhere. Reopen the saved record.',code:'STALE_DRAFT'},409);
  return c.json({encounter:display((await get(db,h,e.id))!)});
 });
@@ -86,12 +87,13 @@ consultationRoutes.post('/:id/finalize',async c=>{
  const h=c.get('hospitalId'),db=c.env.DB,e=await get(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);
  if(e.state==='finalized'&&e.version===parsed.data.version+1)return c.json({encounter:await details(db,c.env.DOCUMENTS,h,e),replayed:true});
  if(e.state!=='draft'||e.version!==parsed.data.version)return c.json({error:'Draft changed. Save and review again.'},409);
+ if(await db.prepare("SELECT id FROM prescriptions WHERE hospital_id=? AND encounter_id=? AND state='draft'").bind(h,e.id).first())return c.json({error:'Review and issue the saved medicine draft, or discard it explicitly, before finalizing this consultation.'},409);
  const full=await details(db,c.env.DOCUMENTS,h,e),notes=full.clinical;
  if(!Object.entries(notes).some(([k,v])=>k!=='followup_date'&&typeof v==='string'&&v.trim())&&!(full.ink as unknown[][]).some(p=>p.length))return c.json({error:'Write or enter consultation notes before finalizing'},400);
  const allergy=await safety(db,h,e.patient_id),snapshot=JSON.stringify(allergy);
  const digest=await hash(JSON.stringify({id:e.id,patient_id:e.patient_id,doctor_id:e.doctor_id,appointment_id:e.appointment_id,doctor_name:e.doctor_name,clinical:notes,ink_hash:e.ink_hash,allergy_snapshot:allergy}));
  const now=new Date().toISOString();
- const r=await db.prepare("UPDATE encounters SET state='finalized',finalized_at=?,updated_at=?,content_hash=?,allergy_snapshot_json=?,version=version+1 WHERE hospital_id=? AND id=? AND version=? AND state='draft' AND (appointment_id IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.id=encounters.appointment_id AND a.hospital_id=encounters.hospital_id AND a.patient_id=encounters.patient_id AND a.doctor_id=encounters.doctor_id AND a.status='in_consultation')) AND coalesce((SELECT version FROM patient_safety WHERE hospital_id=encounters.hospital_id AND patient_id=encounters.patient_id),0)=?").bind(now,now,digest,snapshot,h,e.id,e.version,allergy.version).run();
+ const r=await db.prepare("UPDATE encounters SET state='finalized',finalized_at=?,updated_at=?,content_hash=?,allergy_snapshot_json=?,version=version+1 WHERE hospital_id=? AND id=? AND version=? AND state='draft' AND (appointment_id IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.id=encounters.appointment_id AND a.hospital_id=encounters.hospital_id AND a.patient_id=encounters.patient_id AND a.doctor_id=encounters.doctor_id AND a.status='in_consultation')) AND coalesce((SELECT version FROM patient_safety WHERE hospital_id=encounters.hospital_id AND patient_id=encounters.patient_id),0)=? AND NOT EXISTS(SELECT 1 FROM prescriptions r WHERE r.hospital_id=encounters.hospital_id AND r.encounter_id=encounters.id AND r.state='draft')").bind(now,now,digest,snapshot,h,e.id,e.version,allergy.version).run();
  if(!r.meta.changes)return c.json({error:'Draft or appointment changed. Refresh before finalizing.'},409);
  return c.json({encounter:await details(db,c.env.DOCUMENTS,h,(await get(db,h,e.id))!)});
 });
