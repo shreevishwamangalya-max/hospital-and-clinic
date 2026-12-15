@@ -7,7 +7,9 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
     "dev:worker": "npm run build && wrangler dev",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "prebuild": "node scripts/pdf-assets.mjs",
+    "predev": "node scripts/pdf-assets.mjs"
   },
   "dependencies": {
     "hono": "^4.7.5",
