@@ -67,7 +67,7 @@ consultationRoutes.put('/:id',async c=>{
  const parsed=updateSchema.safeParse(await c.req.json());if(!parsed.success)return c.json(err(parsed),400);
  const p=parsed.data,h=c.get('hospitalId'),db=c.env.DB,e=await get(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);
  if(e.state!=='draft')return c.json({error:'Finalized records cannot be edited. Add a correction instead.'},409);
- const inkRaw=JSON.stringify(p.ink);if(inkRaw.length>600000)return c.json({error:'Handwriting too large. Use a shorter note or a new visit.'},413);
+ const inkRaw=JSON.stringify(p.ink);if(inkRaw.length>1800000)return c.json({error:'Handwriting too large. Use a shorter note or a new visit.'},413);
  const inkHash=await hash(inkRaw),clinicalRaw=JSON.stringify(p.clinical);
  if(e.appointment_id&&p.doctor_name!==e.doctor_name)return c.json({error:'Doctor identity is fixed for a queue-linked visit'},409);
  if(e.version!==p.version){

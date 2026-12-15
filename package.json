@@ -24,5 +24,8 @@
     "vite": "^6.2.0",
     "wrangler": "^4.4.0",
     "@playwright/test": "^1.51.1"
+  },
+  "overrides": {
+    "rollup": "4.44.2"
   }
 }
