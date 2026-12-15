@@ -3,7 +3,7 @@
 ## Daily workflow
 - Configure doctors and date-specific working hours in Doctor hours. One continuous working window per doctor/date, configurable 5–120 minute appointments; closed dates supported.
 - Select existing patient, doctor and date, then an available time. The server verifies both schedule and overlapping doctor/patient bookings in a single atomic SQL write. Exact retries return the same booking ID.
-- Walk-in now creates a waiting visit and unique clinic/day token without reserving a future time. Requires a doctor scheduled today; the clinic must verify actual doctor presence.
+- Walk-in now creates a waiting visit and unique clinic/day token without reserving a future time. Requires a doctor scheduled today; the clinic must verify actual doctor presence. An already booked patient arriving today must use Check in rather than creating a duplicate walk-in.
 - On the appointment date, Check in assigns the next token. Reception can record clinician-assessed priority with clinician name and reason. Urgent medical emergencies require immediate clinical assessment, not queue automation.
 - Start consultation → Finish consultation → Check out. Only one active consultation per doctor and one active queue visit per patient. Unfinished prior-day visits stay visible. Completing status does not sign medical notes or settle bills.
 - Reschedule only booked appointments; cancellation and no-show require reasons. No-show allowed after the slot ends. Follow-up links to a completed visit for the same patient.
@@ -14,7 +14,7 @@
 Stable doctor IDs, per-day schedules, version checks, appointment events and development audit triggers, atomic conflict checks, unique token and active-visit indexes. Existing legacy appointments backfilled with assumed 15-minute durations; validate migration against actual legacy datasets before production. No destructive deletion.
 - Doctor schedule edits are conservatively blocked while there are active scheduled appointments for the date. Reschedule/cancel affected bookings first.
 - API list capped at 500 rows with explicit truncation; filter by doctor. Queue includes unfinished visits from earlier dates. Benchmark large sites.
-- Daily schedules are configured individually; recurring shifts, breaks, leave patterns and multiple locations are later enhancements. Same-name doctors need distinct display names in current development model.
+- Working hours can be copied to selected weekdays over up to 31 days without overwriting existing dates. Automatic recurring shift rules, breaks, leave patterns and multiple locations are later enhancements. Same-name doctors need distinct display names in current development model.
 - Public booking/QR and Cashfree fee settlement remain separate modules. Staff identities, clinician role enforcement, per-user audit attribution, signed encounter linkage, outage drills, real clinic acceptance remain release blockers.
 
 ## Tests

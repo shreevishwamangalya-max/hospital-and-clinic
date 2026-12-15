@@ -11,6 +11,7 @@ test('appointments API: schedules, conflict prevention, retry, reschedule, cance
  const d1=await makeDoctor('Synthetic Appointment Doctor One'),d2=await makeDoctor('Synthetic Appointment Doctor Two');
  const p1=await makePatient('Synthetic Appointment Patient One'),p2=await makePatient('Synthetic Appointment Patient Two'),p3=await makePatient('Synthetic Appointment Patient Three');
  expect((await hours(d1,future)).status()).toBe(200);expect((await hours(d2,future)).status()).toBe(200);
+ const copied=await post('/doctors/'+d1+'/repeat-schedule',{from_day:future,through_day:'2031-04-14',weekdays:[0,1,2,3,4,5,6],opens_at:'10:00',closes_at:'12:00',slot_minutes:30});expect(copied.status()).toBe(200);const copyResult=await copied.json();expect(copyResult.created).toEqual(['2031-04-13','2031-04-14']);expect(copyResult.skipped).toEqual([future]);
  const slotRes=await request.get('/api/appointments/slots?doctor_id='+d1+'&day='+future,{headers});const slots=(await slotRes.json()).slots;expect(slots).toHaveLength(6);
  const data={patient_id:p1,doctor_id:d1,starts_at:slots[0].starts_at,request_id:crypto.randomUUID()};
  const create=await post('',data);expect(create.status()).toBe(201);const a=(await create.json()).appointment;
@@ -56,4 +57,12 @@ test('reception browser: set hours, book patient, add walk-in and cancel visit',
  const card=page.locator('.appointment-card').filter({hasText:patient.full_name});await expect(card).toBeVisible();await card.getByRole('button',{name:'Cancel visit'}).click();await page.getByLabel('Reason',{exact:true}).fill('Synthetic cancellation');await page.getByRole('button',{name:'Confirm change'}).click();await expect(card.getByText('Cancelled',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Doctor hours'}).click();await page.getByLabel('Schedule doctor').selectOption({label:'Synthetic Browser Schedule Doctor'});await page.getByLabel('Schedule date').fill(localDay());await page.getByRole('button',{name:'Save working hours'}).click();await expect(page.getByText('Working hours saved')).toBeVisible();
  await page.getByRole('button',{name:'Book appointment'}).click();await page.getByLabel('Appointment patient').fill(patient.mrn);await page.locator('.appointment-booking .record').filter({hasText:patient.full_name}).click();await page.locator('.appointment-booking').getByLabel('Doctor',{exact:true}).selectOption({label:'Synthetic Browser Schedule Doctor'});await page.getByRole('button',{name:'Walk-in now'}).click();await page.getByRole('button',{name:'Add to waiting queue'}).click();await expect(page.getByText(/Patient added to queue/)).toBeVisible();await expect(page.locator('.appointment-card').filter({hasText:patient.full_name}).getByText('Waiting',{exact:true})).toBeVisible();
+});
+test('scheduled arrivals: check-in, same-day duplicate walk-in, and no-show',async({request})=>{
+ const status=(id:string,body:unknown)=>request.post('/api/appointments/'+id+'/status',{headers,data:body});
+ const before=await request.post('/api/appointments',{headers,data:{patient_id:'22222222-2222-4222-8222-222222222222',doctor_id:'fixture-doctor',kind:'walk_in',request_id:crypto.randomUUID()}});expect(before.status()).toBe(409);
+ const check=await status('fixture-today',{version:1,status:'waiting'});expect(check.status()).toBe(200);const a=(await check.json()).appointment;expect(a.token).toBeGreaterThan(0);expect(a.queue_day).toBe(localDay());
+ expect((await status('fixture-today',{version:1,status:'waiting'})).status()).toBe(409);
+ expect((await status('fixture-past',{version:1,status:'no_show',reason:'Patient did not attend'})).status()).toBe(200);
+ const list=await request.get('/api/appointments?queue=1&doctor_id=fixture-doctor',{headers});expect((await list.json()).items.some((v:any)=>v.id==='fixture-today'&&v.status==='waiting')).toBeTruthy();
 });

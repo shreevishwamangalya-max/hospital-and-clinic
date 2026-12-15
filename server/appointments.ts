@@ -46,6 +46,20 @@ appointmentRoutes.put('/doctors/:id/schedule',async c=>{
  if(!result.meta.changes)return c.json({error:'Schedule changed elsewhere or has active bookings. Reschedule or cancel them before editing hours.'},409);
  return c.json({schedule:await schedule(db,h,d,s.day)});
 });
+appointmentRoutes.post('/doctors/:id/repeat-schedule',async c=>{
+ const p=z.object({from_day:validDay,through_day:validDay,weekdays:z.array(z.number().int().min(0).max(6)).min(1).max(7),opens_at:clock,closes_at:clock,slot_minutes:z.number().int().min(5).max(120)}).safeParse(await c.req.json());
+ if(!p.success)return c.json({error:'Enter valid dates, weekdays and working hours'},400);
+ const s=p.data,h=c.get('hospitalId'),d=c.req.param('id'),db=c.env.DB,doc=await doctor(db,h,d);
+ if(!doc||!doc.active)return c.json({error:'Doctor not found'},404);
+ const first=+new Date(s.from_day+'T00:00:00Z'),last=+new Date(s.through_day+'T00:00:00Z'),delta=(last-first)/86400000;
+ if(s.from_day<dayOf()||delta<0||delta>30)return c.json({error:'Choose a current or future date range of up to 31 days'},400);
+ if(+new Date(iso(s.from_day,s.closes_at))-+new Date(iso(s.from_day,s.opens_at))<s.slot_minutes*60000)return c.json({error:'Working hours must fit at least one appointment'},400);
+ const days:string[]=[];
+ for(let t=first;t<=last;t+=86400000){const date=new Date(t);if(s.weekdays.includes(date.getUTCDay()))days.push(date.toISOString().slice(0,10))}
+ if(!days.length)return c.json({error:'No selected weekdays in this range'},400);
+ const statements=days.map(day=>db.prepare("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes,closed) SELECT ?,?,?,?,?,?,0 WHERE NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND visit_day=? AND kind='scheduled' AND status IN ('booked','waiting','in_consultation','consultation_done')) AND EXISTS(SELECT 1 FROM doctors WHERE hospital_id=? AND id=? AND active=1) ON CONFLICT DO NOTHING").bind(h,d,day,s.opens_at,s.closes_at,s.slot_minutes,h,d,day,h,d));
+ const results=await db.batch(statements);return c.json({created:days.filter((_,i)=>results[i].meta.changes>0),skipped:days.filter((_,i)=>!results[i].meta.changes)});
+});
 appointmentRoutes.get('/slots',async c=>{
  const day=validDay.safeParse(c.req.query('day')),d=c.req.query('doctor_id');if(!day.success||!d)return c.json({error:'Choose doctor and date'},400);
  const h=c.get('hospitalId'),db=c.env.DB,doc=await doctor(db,h,d);if(!doc||!doc.active)return c.json({error:'Doctor not available'},404);
@@ -75,13 +89,13 @@ appointmentRoutes.post('/',async c=>{
  let changed:D1Result;
  if(v.kind==='walk_in'){
   const day=dayOf();const s=await schedule(db,h,doc.id,day);if(!s||s.closed)return c.json({error:'Doctor is not scheduled today. Confirm availability first.'},409);
-  changed=await db.prepare("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,kind,status,priority,request_id,request_hash,queue_day,token,checked_in_at,followup_of) SELECT ?,?,?,?,?,?,?,?,'walk_in','waiting','routine',?,?,?,(SELECT coalesce(max(token),0)+1 FROM appointments WHERE hospital_id=? AND queue_day=?),?,? WHERE "+stillScheduled+" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND patient_id=? AND status IN ('waiting','in_consultation','consultation_done')) ON CONFLICT DO NOTHING").bind(newId,h,v.patient_id,doc.id,doc.name,now,now,day,v.request_id,hash,day,h,day,now,v.followup_of||null,h,doc.id,day,s.version,h,v.patient_id).run();
+  changed=await db.prepare("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,kind,status,priority,request_id,request_hash,queue_day,token,checked_in_at,followup_of) SELECT ?,?,?,?,?,?,?,?,'walk_in','waiting','routine',?,?,?,(SELECT coalesce(max(token),0)+1 FROM appointments WHERE hospital_id=? AND queue_day=?),?,? WHERE "+stillScheduled+" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND patient_id=? AND (status IN ('waiting','in_consultation','consultation_done') OR (status='booked' AND visit_day=?))) ON CONFLICT DO NOTHING").bind(newId,h,v.patient_id,doc.id,doc.name,now,now,day,v.request_id,hash,day,h,day,now,v.followup_of||null,h,doc.id,day,s.version,h,v.patient_id,day).run();
  }else{
   const start=new Date(v.starts_at!).toISOString(),day=dayOf(new Date(start)),s=await schedule(db,h,doc.id,day),end=slotFor(s,start,day);
   if(!end||!s||+new Date(start)<Date.now())return c.json({error:'Choose a future available slot in the doctor’s schedule'},409);
   changed=await db.prepare("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,kind,status,priority,request_id,request_hash,followup_of) SELECT ?,?,?,?,?,?,?,?,'scheduled','booked','routine',?,?,? WHERE "+conflictSql+" AND "+stillScheduled+" ON CONFLICT DO NOTHING").bind(newId,h,v.patient_id,doc.id,doc.name,start,end,day,v.request_id,hash,v.followup_of||null,h,'',doc.id,v.patient_id,end,start,h,doc.id,day,s.version).run();
  }
- if(!changed.meta.changes){const again=await replay();if(again&&again.request_hash===hash)return c.json({id:again.id,appointment:await item(db,h,again.id),replayed:true});return c.json({error:'Slot or queue changed, or patient already has an active visit. Refresh and try again.'},409)}
+ if(!changed.meta.changes){const again=await replay();if(again&&again.request_hash===hash)return c.json({id:again.id,appointment:await item(db,h,again.id),replayed:true});return c.json({error:'Slot or queue changed, or patient already has an active visit. For a booked patient arriving today, use Check in.'},409)}
  return c.json({id:newId,appointment:await item(db,h,newId)},201);
 });
 appointmentRoutes.post('/:id/reschedule',async c=>{
