@@ -8,6 +8,7 @@ const bin='./node_modules/.bin/wrangler';
 const run=(args)=>{const p=spawnSync(bin,args,{stdio:'inherit',env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}});if(p.status!==0){rmSync(state,{recursive:true,force:true});process.exit(p.status||1)}};
 run(['d1','migrations','apply','DB','--local','--persist-to',state]);
 run(['d1','execute','DB','--local','--persist-to',state,'--command',"INSERT INTO hospitals(id,name) VALUES('other-clinic','Synthetic other clinic'); INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('11111111-1111-4111-8111-111111111111','other-clinic','OTHER-1','Synthetic isolated patient')"]);
+run(['d1','execute','DB','--local','--persist-to',state,'--command',"WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<240) INSERT INTO patients(id,hospital_id,mrn,full_name,name_key,phone_key,created_at) SELECT 'bulk-'||n,'demo-clinic','BULK-'||n,'Synthetic Older Patient '||n,'synthetic older patient '||n,'','2020-01-01 00:00:00' FROM numbers"]);
 const hash=createHash('sha256').update('e2e-synthetic-only').digest('hex');
 const child=spawn(bin,['dev','--local','--ip','127.0.0.1','--port','8788','--persist-to',state,'--var','APP_ENV:development','--var','BOOTSTRAP_HOSPITAL_ID:demo-clinic','--var','AUTH_TOKEN_HASH:'+hash],{stdio:'inherit',env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>child.kill(sig));

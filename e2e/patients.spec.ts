@@ -4,6 +4,9 @@ const other='11111111-1111-4111-8111-111111111111';
 test('patient registry: complete demographics, search, duplicate review, retry, edit and isolation',async({request})=>{
  const create=(data:Record<string,unknown>)=>request.post('/api/patients',{headers,data});
  const search=async(query:string,page=1,limit=25)=>(await (await request.post('/api/patients/search',{headers,data:{query,page,limit}})).json());
+ const recent=await (await request.get('/api/patients',{headers})).json();expect(recent.items).toHaveLength(200);expect(recent.total).toBeGreaterThanOrEqual(240);
+ const outside=await search('Synthetic Older Patient',1,100);expect(outside.items).toHaveLength(100);expect(outside.has_more).toBeTruthy();
+ const oldExact=await search('BULK-1',1,100);expect(oldExact.items.some((p:any)=>p.id==='bulk-1')).toBeTruthy();
  const key=crypto.randomUUID();const payload={full_name:'Synthetic   Registry Person',phone:'+91 00000 00022',birth_date:'1990-02-28',sex:'female',address:'Synthetic address only',emergency_name:'Synthetic Contact',emergency_phone:'0000000023',request_id:key};
  const first=await create(payload);expect(first.status()).toBe(201);const {patient}=await first.json();expect(patient.full_name).toBe('Synthetic Registry Person');expect(patient.address).toBe(payload.address);
  const retry=await create(payload);expect(retry.status()).toBe(200);expect((await retry.json()).id).toBe(patient.id);
