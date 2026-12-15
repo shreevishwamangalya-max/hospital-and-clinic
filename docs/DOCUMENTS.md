@@ -1,0 +1,18 @@
+# Historical PDF records and storage optimization
+
+## Reception
+Search patient → Records → Add historical PDF. Choose PDF (10 MB, up to 100 pages) or create a new PDF from up to 12 JPEG/PNG paper-scan images (30 MB input, 10 MB output). Add title, category and optional original date/source. Unknown record dates stay unknown, rather than becoming upload dates. Image pages can be reordered. The browser previews each page; staff confirms readability and identity before uploading. File operations stay within the browser and Cloudflare app; no third-party document service.
+
+## Doctor
+Historical PDFs appear beside the consultation history, ordered by original record date (unknown last), with pagination. Open one document, page through, zoom, rotate and close. Notes remain intact. A deliberate download is available, but downloaded files leave app controls. The canvas viewer uses locally bundled PDF.js without rendering hyperlinks, forms or embedded scripts; it is not a sandbox or a malware scanner. Encrypted/unsupported files need separate handling.
+
+## Storage
+- Existing PDF bytes are preserved exactly, including signatures and image quality. Gzip is used only if it saves at least 64 bytes. Already compressed PDFs often gain little. SHA-256 checked after decompression and before delivery. PDF metadata, size, digest, encoding and R2 object key reside in D1; private bytes in R2. No public URL or Drive.
+- Exact duplicate uploads within the clinic are blocked from creating another record. Same patient returns the original entry without changing its metadata. A cross-patient duplicate returns a generic conflict (no other patient's identity). Shared-family documents and wrong-patient reassignment require a future controlled admin workflow. Concurrent same-patient uploads share one durable record. R2 and D1 are not one transaction; failed/cross-patient concurrent uploads can leave orphan blobs, requiring tested cleanup.
+- For new paper scans only, optional size reduction retains color, uses max 3508 pixels on long edge and JPEG quality 0.92 if smaller than selected source. This approximates up to 300 DPI on A4, not a guarantee of effective scan resolution. Off by default. Never use for diagnostic images or signed source PDFs. Compare every page against paper; preserve paper and use full quality if any detail is lost. Original PDF is the resulting reviewed scan, not the selected raw image files. JPEG/PNG handling is not OCR.
+- Scan paper at a suitable resolution (typically 200–300 DPI for clear text; higher when clinically needed), grayscale only when color contains no clinical information. Storage savings vary; the app shows actual original and stored bytes. It does not guarantee a compression ratio.
+- Metadata edits are version checked and audited. Archive hides incorrect or obsolete record without deleting original bytes; archived content blocked from regular viewer. No reassignment, destructive delete or automated retention. Legacy rows without verified size/encoding are listed but not opened until migrated.
+- Upload server verifies bounded size and PDF envelope, not full parsing, file sanitization or malware detection. Client page count/review are attestations, not trusted server validation. PDF.js is maintained as a dependency; security update and adversarial file testing remain mandatory.
+
+## Release gates
+Development/synthetic data only. Production staff roles, full per-user access logging, malware quarantine/scanning or isolated content pipeline, verified retention and recovery, signed-document validation, India privacy and clinical review, iPad/browser testing and load testing remain mandatory. Private R2 binding alone does not establish regulatory compliance. No public sharing.

@@ -35,3 +35,6 @@ See PRESCRIPTIONS.md. Visit linkage, immutable issuance and pharmacy handoff imp
 
 ## Pharmacy expansion
 See PHARMACY.md. Inventory and dispensing core implemented; payment, GST, full reconciliation, independent safety/authorization and deployment remain open.
+
+## Historical documents expansion
+See DOCUMENTS.md. Upload, private storage and in-app rendering implemented; malware isolation/scanning, clinical readability/device acceptance, legacy migration, retention and production authorization remain open.

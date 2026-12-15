@@ -81,4 +81,19 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM stock_movements WHERE id='w1'")
 
+    def test_document_immutable_and_scope(self):
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p2','demo-clinic','P2','Synthetic 2')")
+        self.db.execute("INSERT INTO documents(id,hospital_id,patient_id,kind,object_key,sha256,original_bytes,stored_bytes) VALUES('d1','demo-clinic','p1','other','synthetic/key','digest',100,50)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE documents SET patient_id='p2' WHERE id='d1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE documents SET sha256='different' WHERE id='d1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO documents(id,hospital_id,patient_id,kind,object_key,sha256,original_bytes,stored_bytes) VALUES('d2','demo-clinic','p2','other','other/key','digest',100,50)")
+        self.db.execute("UPDATE documents SET title='Updated title',version=version+1 WHERE id='d1'")
+        self.assertEqual(self.db.execute("SELECT operation FROM document_events WHERE document_id='d1' ORDER BY id").fetchall(),[('upload',),('metadata',)])
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM documents WHERE id='d1'")
+
 if __name__=='__main__': unittest.main()

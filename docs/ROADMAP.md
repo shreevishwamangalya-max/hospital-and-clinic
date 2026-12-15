@@ -75,3 +75,6 @@ See PRESCRIPTIONS.md: visit-linked drafts, original handwriting, issue/send or r
 
 ## Pharmacy expansion
 See PHARMACY.md: supplier batch receipts, FEFO previews, atomic dispensing, partial supply, bills, manual cash, quarantined returns and daily reports. Cashfree, production authorization and clinical acceptance remain pending.
+
+## Historical records expansion
+See DOCUMENTS.md: patient-scoped upload and viewer, original-byte preservation, optional paper-scan generation, lossless storage compression, duplicate detection, metadata correction and archival. Production file safety and access controls remain release gates.

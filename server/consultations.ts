@@ -31,7 +31,7 @@ consultationRoutes.get('/patients/:patientId',async c=>{
  const h=c.get('hospitalId'),p=c.req.param('patientId'),db=c.env.DB;const profile=await patient(db,h,p);if(!profile)return c.json({error:'Patient not found'},404);
  const page=Number(c.req.query('page')||1);if(!Number.isInteger(page)||page<1||page>100000)return c.json({error:'Invalid page'},400);
  const list=(await db.prepare('SELECT id,doctor_name,appointment_id,state,version,chief_complaint,created_at,updated_at,finalized_at FROM encounters WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?').bind(h,p,(page-1)*25).all()).results;
- const docs=(await db.prepare('SELECT id,kind,created_at FROM documents WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC LIMIT 100').bind(h,p).all()).results;
+ const docs=(await db.prepare('SELECT id,kind,created_at FROM documents WHERE hospital_id=? AND patient_id=? AND archived_at IS NULL ORDER BY record_day DESC,created_at DESC LIMIT 100').bind(h,p).all()).results;
  return c.json({patient:profile,allergies:await safety(db,h,p),items:list.slice(0,25),has_more:list.length>25,documents:docs});
 });
 consultationRoutes.put('/patients/:patientId/allergies',async c=>{
