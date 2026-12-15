@@ -23,3 +23,6 @@ The original build and static smoke/schema checks passed. This change adds execu
 
 ## Patient registry expansion
 See docs/PATIENT-REGISTRY.md for implemented patient demographics, full server search, duplicate review, registration retry protection, and versioned edits. Identity and data protection release gates are still open.
+
+## Appointment expansion
+See APPOINTMENTS.md. Core staff scheduling and queue workflow expanded; recurring shifts, public booking, role enforcement, and deployment remain outstanding.

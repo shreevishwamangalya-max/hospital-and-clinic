@@ -28,4 +28,19 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name,age_years) VALUES('p1','demo-clinic','P1','Synthetic',126)")
 
+    def test_appointment_queue_constraints(self):
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p2','demo-clinic','P2','Synthetic 2')")
+        self.db.execute("INSERT INTO doctors(id,hospital_id,name,name_key) VALUES('d1','demo-clinic','Synthetic Doctor','synthetic doctor')")
+        sql="INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,status,queue_day,token) VALUES(?,?,?,?,?,'2031-01-01T09:00:00Z',?,?,?)"
+        self.db.execute(sql,('a1','demo-clinic','p1','d1','Synthetic Doctor','waiting','2031-01-01',1))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(sql,('a2','demo-clinic','p2','d1','Synthetic Doctor','waiting','2031-01-01',1))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(sql,('a3','demo-clinic','p1','d1','Synthetic Doctor','waiting','2031-01-01',2))
+        self.db.execute("UPDATE appointments SET status='in_consultation',version=version+1 WHERE id='a1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(sql,('a4','demo-clinic','p2','d1','Synthetic Doctor','in_consultation','2031-01-01',2))
+        self.assertEqual(self.db.execute("SELECT operation FROM appointment_events WHERE appointment_id='a1' ORDER BY id").fetchall(),[('create',),('status',)])
+
 if __name__=='__main__': unittest.main()

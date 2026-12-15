@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { bodyLimit } from 'hono/body-limit';
 import { patientRoutes } from './server/patients';
+import { appointmentRoutes } from './server/appointments';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -21,12 +22,7 @@ app.use('/api/*',async(c,next)=>{
 });
 app.onError((e,c)=>{console.error('API error',e.name);return c.json({error:e instanceof z.ZodError?'Invalid input': 'Request failed'},400)});
 app.route('/api/patients', patientRoutes);
-app.get('/api/appointments',async c=>c.json({items:(await c.env.DB.prepare('SELECT a.*,p.full_name as patient_name FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id WHERE a.hospital_id=? ORDER BY starts_at DESC LIMIT 200').bind(c.get('hospitalId')).all()).results}));
-app.post('/api/appointments',async c=>{
- const p=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().trim().min(2).max(200),starts_at:z.string().datetime(),priority:z.enum(['routine','urgent']).default('routine')}));
- const found=await c.env.DB.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),p.patient_id).first();if(!found)return c.json({error:'Patient not found'},404);
- const id=uuid();const inserted=await c.env.DB.prepare("INSERT INTO appointments(id,hospital_id,patient_id,doctor_name,starts_at,priority) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(id,c.get('hospitalId'),p.patient_id,p.doctor_name.trim(),new Date(p.starts_at).toISOString(),p.priority).run();if(!inserted.meta.changes)return c.json({error:'That doctor already has an appointment at this time'},409);return c.json({id},201);
-});
+app.route('/api/appointments', appointmentRoutes);
 app.get('/api/patients/:id/encounters',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM encounters WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC LIMIT 100').bind(c.get('hospitalId'),c.req.param('id')).all()).results}));
 app.post('/api/patients/:id/encounters',async c=>{
  const d=await parse(c.req.raw,z.object({doctor_name:z.string().min(2),chief_complaint:z.string().max(2000),notes:z.string().max(20000)}));

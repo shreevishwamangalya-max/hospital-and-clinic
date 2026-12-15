@@ -63,3 +63,6 @@ flowchart TD
 
 ## Hard release gates
 Never store real clinical data before individual identity, fine-grained authorization, full readable prescription workflow, signed clinical records, secure document delivery, payment verification, proper audits, independent restore tests and clinical/privacy sign-off.
+
+## Appointment module expansion
+See APPOINTMENTS.md: doctor hours, available slots, overlapping booking prevention, walk-ins, queue tokens, status transitions, rescheduling, cancellation and follow-up. Production identity and payments remain separate release gates.

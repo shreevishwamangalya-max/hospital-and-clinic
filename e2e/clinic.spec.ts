@@ -11,10 +11,12 @@ test('API: auth, registration, booking, patient history, R2 ink round trip, stat
  const patients=await (await request.get('/api/patients',{headers})).json();
  expect(patients.items.some((p:any)=>p.id===id)).toBeTruthy();
  expect(patients.items.some((p:any)=>p.id===other)).toBeFalsy();
- const appointment={patient_id:id,doctor_name:doctor,starts_at:'2030-01-01T10:00:00.000Z',priority:'routine'};
+ const doc=await request.post('/api/appointments/doctors',{headers,data:{name:doctor}});expect(doc.status()).toBe(201);const doctorId=(await doc.json()).id;
+ expect((await request.put('/api/appointments/doctors/'+doctorId+'/schedule',{headers,data:{day:'2030-01-01',opens_at:'15:00',closes_at:'17:00',slot_minutes:15}})).status()).toBe(200);
+ const appointment={patient_id:id,doctor_id:doctorId,starts_at:'2030-01-01T10:00:00.000Z',request_id:crypto.randomUUID()};
  expect((await request.post('/api/appointments',{headers,data:appointment})).status()).toBe(201);
- expect((await request.post('/api/appointments',{headers,data:appointment})).status()).toBe(409);
- expect((await request.post('/api/appointments',{headers,data:{...appointment,patient_id:other}})).status()).toBe(404);
+ expect((await request.post('/api/appointments',{headers,data:{...appointment,request_id:crypto.randomUUID()}})).status()).toBe(409);
+ expect((await request.post('/api/appointments',{headers,data:{...appointment,patient_id:other,request_id:crypto.randomUUID()}})).status()).toBe(404);
  const visit={doctor_name:doctor,chief_complaint:'Synthetic example',notes:'Not a real medical record'};
  expect((await request.post('/api/patients/'+id+'/encounters',{headers,data:visit})).status()).toBe(201);
  const history=await (await request.get('/api/patients/'+id+'/encounters',{headers})).json();expect(history.items[0].notes).toBe(visit.notes);
