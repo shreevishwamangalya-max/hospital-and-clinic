@@ -29,7 +29,8 @@ function check(i:Invoice,l:Link,p:Provider){if(p.link_id!==l.id||paise(p.link_am
 function safeUrl(url:string|undefined){if(!url)return null;const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||!['payments-test.cashfree.com','payments.cashfree.com'].includes(u.hostname))throw Error('Unexpected payment URL');return u.href}
 async function reconcile(e:Bindings,i:Invoice,l:Link,p:Provider){
  check(i,l,p);const db=e.DB,amount=paise(p.link_amount_paid);
- if(l.state==='paid'||l.state==='closed')return;
+ if(l.state==='paid')return;
+ if(l.state==='closed'){if(amount>0||p.link_status==='PAID')await db.prepare('INSERT INTO payment_exceptions(id,hospital_id,link_id,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),i.hospital_id,l.id,'Provider reported payment after link closed; reconcile manually').run();return;}
  if(p.link_status==='PAID'&&amount===i.amount_paise){
   await db.prepare("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise,link_id) VALUES(?,?,?,'cashfree',?,?) ON CONFLICT DO NOTHING").bind(uuid(),i.hospital_id,i.id,i.amount_paise,l.id).run();
   const r=await receipt(db,i.id);if(!r||r.method!=='cashfree')throw Error('Payment reconciliation conflict');
@@ -81,7 +82,7 @@ paymentRoutes.post('/invoices/:id/verify',async c=>{
  const e=c.env,db=e.DB,i=await invoice(db,c.get('hospitalId'),c.req.param('id'));if(!i)return c.json({error:'Invoice not found'},404);const l=await openLink(db,i.id);if(!l||l.state==='paid')return c.json(await snapshot(db,i));
  try{await reconcile(e,i,l,await provider(e,'/links/'+l.id));return c.json(await snapshot(db,i))}catch{return c.json({error:'Payment not verified; do not collect a second payment'},502)}
 });
-paymentRoutes.get('/daily',async c=>{const d=c.req.query('day')||new Date(Date.now()+330*60000).toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return c.json({error:'Invalid date'},400);const h=c.get('hospitalId'),db=c.env.DB;const r=await db.prepare("SELECT i.kind,r.method,count(*) AS count,sum(r.amount_paise) AS amount_paise FROM payment_receipts r JOIN payment_invoices i ON i.id=r.invoice_id AND i.hospital_id=r.hospital_id WHERE r.hospital_id=? AND date(r.created_at,'+330 minutes')=? GROUP BY i.kind,r.method").bind(h,d).all();const cash=await db.prepare("SELECT count(*) AS count,coalesce(sum(amount_paise),0) AS amount_paise FROM pharmacy_cash_receipts WHERE hospital_id=? AND date(created_at,'+330 minutes')=?").bind(h,d).first();return c.json({day:d,items:[...r.results,{kind:'pharmacy',method:'cash',...cash}]})});
+paymentRoutes.get('/daily',async c=>{const d=c.req.query('day')||new Date(Date.now()+330*60000).toISOString().slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return c.json({error:'Invalid date'},400);const h=c.get('hospitalId'),db=c.env.DB;const r=await db.prepare("SELECT i.kind,r.method,count(*) AS count,sum(r.amount_paise) AS amount_paise FROM payment_receipts r JOIN payment_invoices i ON i.id=r.invoice_id AND i.hospital_id=r.hospital_id WHERE r.hospital_id=? AND date(r.created_at,'+330 minutes')=? GROUP BY i.kind,r.method").bind(h,d).all();const cash=await db.prepare("SELECT count(*) AS count,coalesce(sum(amount_paise),0) AS amount_paise FROM pharmacy_cash_receipts WHERE hospital_id=? AND date(created_at,'+330 minutes')=?").bind(h,d).first();const exceptions=await db.prepare('SELECT count(*) AS count FROM payment_exceptions WHERE hospital_id=?').bind(h).first();return c.json({day:d,items:[...r.results,{kind:'pharmacy',method:'cash',...cash}],exceptions:exceptions?.count||0})});
 export async function cashfreeWebhook(c:Context<Env>){
  const e=c.env;if(!configured(e))return c.json({error:'Unavailable'},503);
  const raw=await c.req.text(),stamp=c.req.header('x-webhook-timestamp')||'',sig=c.req.header('x-webhook-signature')||'';
@@ -91,6 +92,6 @@ export async function cashfreeWebhook(c:Context<Env>){
  const linkId=data?.data?.link_id??data?.data?.link?.link_id??data?.link_id;if(typeof linkId!=='string'||!/^cl_[a-f0-9]{32}$/.test(linkId))return c.json({ignored:true});
  const l=await e.DB.prepare('SELECT * FROM payment_links WHERE id=?').bind(linkId).first<Link>();if(!l)return c.json({ignored:true});
  const i=await invoice(e.DB,l.hospital_id,l.invoice_id);if(!i)return c.json({ignored:true});
- if(l.state==='paid'||l.state==='closed')return c.json({ok:true});
+ if(l.state==='paid')return c.json({ok:true});
  try{await reconcile(e,i,l,await provider(e,'/links/'+l.id));c.executionCtx.waitUntil(notifyLive(e.LIVE,i.hospital_id));return c.json({ok:true})}catch{return c.json({error:'Verification unavailable'},503)}
 }
