@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { bodyLimit } from 'hono/body-limit';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -7,6 +8,7 @@ const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
 async function sha(v:string){const x=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return [...new Uint8Array(x)].map(n=>n.toString(16).padStart(2,'0')).join('')}
 const compare=(a:string,b:string)=>{let difference=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)difference|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return difference===0};
+app.use('/api/*',bodyLimit({maxSize:2500000,onError:c=>c.json({error:'Request too large'},413)}));
 app.use('/api/*',async(c,next)=>{
  c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');
  if(c.env.APP_ENV!=='development'||!c.env.AUTH_TOKEN_HASH||!c.env.BOOTSTRAP_HOSPITAL_ID)return c.json({error:'Prototype authentication disabled. Configure individual staff identities.'},503);
@@ -26,9 +28,9 @@ app.post('/api/patients',async c=>{
 });
 app.get('/api/appointments',async c=>c.json({items:(await c.env.DB.prepare('SELECT a.*,p.full_name as patient_name FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id WHERE a.hospital_id=? ORDER BY starts_at DESC LIMIT 200').bind(c.get('hospitalId')).all()).results}));
 app.post('/api/appointments',async c=>{
- const p=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().min(2),starts_at:z.string().datetime(),priority:z.enum(['routine','urgent']).default('routine')}));
+ const p=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().trim().min(2).max(200),starts_at:z.string().datetime(),priority:z.enum(['routine','urgent']).default('routine')}));
  const found=await c.env.DB.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),p.patient_id).first();if(!found)return c.json({error:'Patient not found'},404);
- const id=uuid();await c.env.DB.prepare('INSERT INTO appointments(id,hospital_id,patient_id,doctor_name,starts_at,priority) VALUES(?,?,?,?,?,?)').bind(id,c.get('hospitalId'),p.patient_id,p.doctor_name,p.starts_at,p.priority).run();return c.json({id},201);
+ const id=uuid();const inserted=await c.env.DB.prepare("INSERT INTO appointments(id,hospital_id,patient_id,doctor_name,starts_at,priority) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(id,c.get('hospitalId'),p.patient_id,p.doctor_name.trim(),new Date(p.starts_at).toISOString(),p.priority).run();if(!inserted.meta.changes)return c.json({error:'That doctor already has an appointment at this time'},409);return c.json({id},201);
 });
 app.get('/api/patients/:id/encounters',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM encounters WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC LIMIT 100').bind(c.get('hospitalId'),c.req.param('id')).all()).results}));
 app.post('/api/patients/:id/encounters',async c=>{
@@ -38,7 +40,7 @@ app.post('/api/patients/:id/encounters',async c=>{
 });
 app.get('/api/pharmacy/orders',async c=>c.json({items:(await c.env.DB.prepare('SELECT o.*,p.full_name AS patient_name,p.mrn FROM pharmacy_orders o JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id WHERE o.hospital_id=? ORDER BY o.created_at DESC LIMIT 100').bind(c.get('hospitalId')).all()).results}));
 app.post('/api/pharmacy/orders',async c=>{
- const d=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().min(2),notes:z.string().max(4000),strokes:z.array(z.object({points:z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).max(15000)})).min(1).max(1000)}));
+ const d=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().min(2),notes:z.string().max(4000),strokes:z.array(z.object({points:z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(2).max(15000)})).min(1).max(1000)}));
  const found=await c.env.DB.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),d.patient_id).first();if(!found)return c.json({error:'Patient not found'},404);
  const id=uuid();const key=c.get('hospitalId')+'/orders/'+id+'.json';const data=JSON.stringify(d.strokes);if(data.length>2000000)return c.json({error:'Note too large'},413);
  await c.env.DOCUMENTS.put(key,data,{httpMetadata:{contentType:'application/json'}});
