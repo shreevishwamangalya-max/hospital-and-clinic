@@ -68,7 +68,10 @@ inventoryRoutes.get('/sales/:id',async c=>{const r=await sale(c.env.DB,c.get('ho
 inventoryRoutes.post('/sales/:id/cash',async c=>{
  const p=z.object({confirmed:z.literal(true)}).safeParse(await c.req.json());if(!p.success)return c.json({error:'Confirm cash physically received'},400);
  const h=c.get('hospitalId'),db=c.env.DB,id=c.req.param('id'),s=await db.prepare('SELECT total_paise FROM pharmacy_sales WHERE hospital_id=? AND id=?').bind(h,id).first<{total_paise:number}>();if(!s)return c.json({error:'Bill not found'},404);
- const r=await db.prepare('INSERT INTO pharmacy_cash_receipts(id,hospital_id,sale_id,amount_paise) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),h,id,s.total_paise).run();return c.json({sale:await sale(db,h,id),replayed:!r.meta.changes});
+ const prior=await db.prepare('SELECT id FROM pharmacy_cash_receipts WHERE hospital_id=? AND sale_id=?').bind(h,id).first();if(prior)return c.json({sale:await sale(db,h,id),replayed:true});
+ const r=await db.prepare("INSERT INTO pharmacy_cash_receipts(id,hospital_id,sale_id,amount_paise) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM pharmacy_returns r JOIN pharmacy_sale_lines l ON l.id=r.sale_line_id AND l.hospital_id=r.hospital_id WHERE l.hospital_id=? AND l.sale_id=?) ON CONFLICT DO NOTHING").bind(uuid(),h,id,s.total_paise,h,id).run();
+ if(!r.meta.changes&&!await db.prepare('SELECT id FROM pharmacy_cash_receipts WHERE hospital_id=? AND sale_id=?').bind(h,id).first())return c.json({error:'This bill has a return credit. Reconcile it manually before recording payment.'},409);
+ return c.json({sale:await sale(db,h,id),replayed:!r.meta.changes});
 });
 inventoryRoutes.post('/returns',async c=>{
  const p=z.object({sale_line_id:key,quantity:qty,reason,request_id}).safeParse(await c.req.json());if(!p.success)return c.json(bad(p),400);
@@ -90,4 +93,18 @@ inventoryRoutes.get('/reports',async c=>{
  db.prepare("SELECT s.id,s.total_paise,s.created_at,p.full_name AS patient_name,p.mrn,c.id AS cash_receipt_id FROM pharmacy_sales s JOIN pharmacy_orders o ON o.id=s.order_id AND o.hospital_id=s.hospital_id JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id LEFT JOIN pharmacy_cash_receipts c ON c.sale_id=s.id AND c.hospital_id=s.hospital_id WHERE s.hospital_id=? AND date(s.created_at,'+330 minutes')=? ORDER BY s.created_at DESC,s.id LIMIT 201").bind(h,d).all(),
  db.prepare("SELECT r.id,r.quantity,r.reason,r.credit_paise,r.created_at,l.medicine_name,l.batch_no FROM pharmacy_returns r JOIN pharmacy_sale_lines l ON l.id=r.sale_line_id AND l.hospital_id=r.hospital_id WHERE r.hospital_id=? AND date(r.created_at,'+330 minutes')=? ORDER BY r.created_at DESC,r.id LIMIT 201").bind(h,d).all()
  ]);return c.json({day:d,sales,cash,returns,purchases,movements:movements.results.slice(0,200),bills:bills.results.slice(0,200),return_rows:returnRows.results.slice(0,200),truncated:[movements,bills,returnRows].some(x=>x.results.length>200)});
+});
+
+inventoryRoutes.post('/orders/:id/dispense-control',async c=>{
+ const p=z.object({version:z.number().int().min(1),action:z.enum(['hold','resume','close_partial']),reason,confirmed:z.literal(true)}).safeParse(await c.req.json());if(!p.success)return c.json(bad(p),400);
+ const h=c.get('hospitalId'),db=c.env.DB,id=c.req.param('id'),v=p.data;
+ const o=await db.prepare('SELECT status,version,hold_from,prescription_id FROM pharmacy_orders WHERE hospital_id=? AND id=?').bind(h,id).first<{status:string;version:number;hold_from:string|null;prescription_id:string|null}>();if(!o)return c.json({error:'Order not found'},404);
+ if(!o.prescription_id||o.version!==v.version)return c.json({error:'Order changed. Refresh before continuing.'},409);
+ let target='',from:string|null=null;
+ if(v.action==='hold'&&['preparing','partially_dispensed'].includes(o.status)){target='held';from=o.status}
+ if(v.action==='resume'&&o.status==='held'&&o.hold_from&&['preparing','partially_dispensed'].includes(o.hold_from))target=o.hold_from;
+ if(v.action==='close_partial'&&(o.status==='partially_dispensed'||o.status==='held'&&o.hold_from==='partially_dispensed'))target='closed_partial';
+ if(!target)return c.json({error:'Invalid dispensing transition'},409);
+ const r=await db.prepare("UPDATE pharmacy_orders SET status=?,hold_from=?,dispense_note=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND id=? AND version=? AND status=? AND EXISTS(SELECT 1 FROM prescriptions WHERE hospital_id=pharmacy_orders.hospital_id AND id=pharmacy_orders.prescription_id AND state='issued')").bind(target,from,v.reason,h,id,v.version,o.status).run();
+ return r.meta.changes?c.json({status:target,version:v.version+1}):c.json({error:'Order changed. Refresh before continuing.'},409);
 });

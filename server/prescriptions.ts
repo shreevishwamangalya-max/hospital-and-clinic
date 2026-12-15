@@ -19,7 +19,7 @@ const usable=(ink:Pages)=>ink.some(page=>page.some(s=>s.points.length>=2&&s.poin
 async function readInk(bucket:R2Bucket,r:Rx):Promise<Pages>{if(!r.ink_key)return [[]];const obj=await bucket.get(r.ink_key);if(!obj)throw Error('Medicine handwriting is missing');const raw=await obj.text();if(await hash(raw)!==r.ink_hash)throw Error('Medicine handwriting integrity check failed');return pages.parse(JSON.parse(raw))}
 function summary(r:Rx){return {id:r.id,patient_id:r.patient_id,encounter_id:r.encounter_id,doctor_name:r.doctor_name,state:r.state,version:r.version,instructions:r.instructions,delivery:r.delivery,issued_at:r.issued_at,cancelled_at:r.cancelled_at,cancel_reason:r.cancel_reason,created_at:r.created_at,updated_at:r.updated_at,content_hash:r.content_hash,allergy_snapshot:r.allergy_snapshot?JSON.parse(r.allergy_snapshot):null}}
 async function detail(db:D1Database,bucket:R2Bucket,h:string,r:Rx){
- const order=await db.prepare('SELECT id,status,version,clarification,updated_at FROM pharmacy_orders WHERE hospital_id=? AND prescription_id=?').bind(h,r.id).first();
+ const order=await db.prepare('SELECT id,status,version,clarification,dispense_note,updated_at FROM pharmacy_orders WHERE hospital_id=? AND prescription_id=?').bind(h,r.id).first();
  return {...summary(r),ink:await readInk(bucket,r),order,allergies:await allergy(db,h,r.patient_id)};
 }
 prescriptionRoutes.get('/encounters/:id',async c=>{
@@ -73,7 +73,7 @@ prescriptionRoutes.post('/:id/cancel',async c=>{
  if(!done.meta.changes)return c.json({error:'Cannot cancel: note changed or pharmacy preparation has started. Contact the pharmacist.'},409);
  return c.json({prescription:await detail(db,c.env.DOCUMENTS,h,(await get(db,h,r.id))!)});
 });
-orderRoutes.get('/',async c=>{const rows=(await c.env.DB.prepare("SELECT o.id,o.patient_id,o.doctor_name,o.notes,o.status,o.version,o.clarification,o.created_at,o.updated_at,o.prescription_id,o.encounter_id,p.full_name AS patient_name,p.mrn FROM pharmacy_orders o JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id WHERE o.hospital_id=? ORDER BY CASE WHEN o.status IN ('sent','received','clarification','preparing','partially_dispensed') THEN 0 ELSE 1 END,o.created_at DESC,o.id DESC LIMIT 201").bind(c.get('hospitalId')).all()).results;return c.json({items:rows.slice(0,200),truncated:rows.length>200})});
+orderRoutes.get('/',async c=>{const rows=(await c.env.DB.prepare("SELECT o.id,o.patient_id,o.doctor_name,o.notes,o.status,o.version,o.clarification,o.dispense_note,o.hold_from,o.created_at,o.updated_at,o.prescription_id,o.encounter_id,p.full_name AS patient_name,p.mrn FROM pharmacy_orders o JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id WHERE o.hospital_id=? ORDER BY CASE WHEN o.status IN ('sent','received','clarification','preparing','partially_dispensed','held') THEN 0 ELSE 1 END,o.created_at DESC,o.id DESC LIMIT 201").bind(c.get('hospitalId')).all()).results;return c.json({items:rows.slice(0,200),truncated:rows.length>200})});
 orderRoutes.post('/',c=>c.json({error:'Create and review a visit-linked medicine note from the doctor workspace'},409));
 orderRoutes.get('/:id/strokes',async c=>{
  const h=c.get('hospitalId'),db=c.env.DB,o=await db.prepare('SELECT strokes_key,prescription_id FROM pharmacy_orders WHERE hospital_id=? AND id=?').bind(h,c.req.param('id')).first<{strokes_key:string;prescription_id:string|null}>();if(!o)return c.json({error:'Order not found'},404);

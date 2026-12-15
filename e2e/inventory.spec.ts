@@ -49,7 +49,10 @@ test('inventory API: purchases, FEFO, partial dispensing, atomic stock, cash and
  const write={quantity:1,reason:'Synthetic damage',request_id:crypto.randomUUID()};
  expect((await post('/batches/'+late+'/writeoff',write)).status()).toBe(201);expect((await post('/batches/'+late+'/writeoff',write)).status()).toBe(200);
  expect((await post('/batches/'+late+'/writeoff',{...write,quantity:9,request_id:crypto.randomUUID()})).status()).toBe(409);
- const finish=make(await preview(4),4,4,true);const final=await post('/orders/'+order+'/dispense',finish);expect(final.status()).toBe(201);
+ const held=await post('/orders/'+order+'/dispense-control',{version:4,action:'hold',reason:'Synthetic clarification required',confirmed:true});expect(held.status()).toBe(200);
+ expect((await post('/orders/'+order+'/dispense',make(await preview(4),4,5,true))).status()).toBe(409);
+ expect((await post('/orders/'+order+'/dispense-control',{version:5,action:'resume',reason:'Synthetic prescriber confirmed unchanged instructions',confirmed:true})).status()).toBe(200);
+ const finish=make(await preview(4),4,6,true);const final=await post('/orders/'+order+'/dispense',finish);expect(final.status()).toBe(201);
  expect((await balance()).map(b=>b.quantity)).toEqual([0,0]);
  const orders=(await (await request.get('/api/pharmacy/orders',{headers})).json()).items;expect(orders.find((o:any)=>o.id===order).status).toBe('dispensed');
  expect((await post('/dispense/preview',{items:[{medicine_id:medicine,quantity:1}]})).status()).toBe(409);
