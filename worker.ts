@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { bodyLimit } from 'hono/body-limit';
 import { patientRoutes } from './server/patients';
 import { appointmentRoutes } from './server/appointments';
+import { consultationRoutes } from './server/consultations';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -23,12 +24,7 @@ app.use('/api/*',async(c,next)=>{
 app.onError((e,c)=>{console.error('API error',e.name);return c.json({error:e instanceof z.ZodError?'Invalid input': 'Request failed'},400)});
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
-app.get('/api/patients/:id/encounters',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM encounters WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC LIMIT 100').bind(c.get('hospitalId'),c.req.param('id')).all()).results}));
-app.post('/api/patients/:id/encounters',async c=>{
- const d=await parse(c.req.raw,z.object({doctor_name:z.string().min(2),chief_complaint:z.string().max(2000),notes:z.string().max(20000)}));
- const patientId=c.req.param('id');const found=await c.env.DB.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),patientId).first();if(!found)return c.json({error:'Patient not found'},404);
- const id=uuid();await c.env.DB.prepare('INSERT INTO encounters(id,hospital_id,patient_id,doctor_name,chief_complaint,notes) VALUES(?,?,?,?,?,?)').bind(id,c.get('hospitalId'),patientId,d.doctor_name,d.chief_complaint,d.notes).run();return c.json({id},201);
-});
+app.route('/api/consultations', consultationRoutes);
 app.get('/api/pharmacy/orders',async c=>c.json({items:(await c.env.DB.prepare('SELECT o.*,p.full_name AS patient_name,p.mrn FROM pharmacy_orders o JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id WHERE o.hospital_id=? ORDER BY o.created_at DESC LIMIT 100').bind(c.get('hospitalId')).all()).results}));
 app.post('/api/pharmacy/orders',async c=>{
  const d=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().min(2),notes:z.string().max(4000),strokes:z.array(z.object({points:z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(2).max(15000)})).min(1).max(1000)}));

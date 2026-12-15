@@ -66,3 +66,6 @@ Never store real clinical data before individual identity, fine-grained authoriz
 
 ## Appointment module expansion
 See APPOINTMENTS.md: doctor hours, available slots, overlapping booking prevention, walk-ins, queue tokens, status transitions, rescheduling, cancellation and follow-up. Production identity and payments remain separate release gates.
+
+## Doctor workspace expansion
+See CONSULTATIONS.md for the visit notebook, patient timeline, allergies, draft versioning and autosave, R2 handwriting, finalization and immutable addenda. Production identity and clinical acceptance are pending.

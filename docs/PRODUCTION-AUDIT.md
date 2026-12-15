@@ -26,3 +26,6 @@ See docs/PATIENT-REGISTRY.md for implemented patient demographics, full server s
 
 ## Appointment expansion
 See APPOINTMENTS.md. Core staff scheduling and queue workflow expanded; recurring shifts, public booking, role enforcement, and deployment remain outstanding.
+
+## Consultation expansion
+See CONSULTATIONS.md. Core notebook and finalized-record integrity implemented; independent clinician attribution, verified signing, PDF migration, actual iPad testing, prescription linkage and production security remain outstanding.

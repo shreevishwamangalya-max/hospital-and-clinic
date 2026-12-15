@@ -43,4 +43,16 @@ class SchemaTests(unittest.TestCase):
             self.db.execute(sql,('a4','demo-clinic','p2','d1','Synthetic Doctor','in_consultation','2031-01-01',2))
         self.assertEqual(self.db.execute("SELECT operation FROM appointment_events WHERE appointment_id='a1' ORDER BY id").fetchall(),[('create',),('status',)])
 
+    def test_encounter_finalized_immutable(self):
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
+        self.db.execute("INSERT INTO encounters(id,hospital_id,patient_id,doctor_name,state) VALUES('e1','demo-clinic','p1','Synthetic Doctor','draft')")
+        self.db.execute("UPDATE encounters SET state='finalized',version=2 WHERE id='e1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE encounters SET notes='Changed' WHERE id='e1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM encounters WHERE id='e1'")
+        self.db.execute("INSERT INTO encounter_addenda(id,hospital_id,encounter_id,author_name,reason,notes,request_hash) VALUES('a1','demo-clinic','e1','Synthetic','Correction','Synthetic note','hash')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE encounter_addenda SET notes='Changed' WHERE id='a1'")
+
 if __name__=='__main__': unittest.main()

@@ -1,0 +1,11 @@
+# Doctor consultation workspace
+- Patient identity stays visible, with MRN, demographic context and allergy status (unknown is distinct from none reported). Allergy changes use version checks.
+- Open a patient from reception or the waiting queue. Queue-linked consultations use the appointment's patient and doctor, and at most one encounter per appointment. The finalization transaction moves an in-progress linked visit to checkout readiness.
+- Review chronological records with pagination; old consultations are preserved as legacy records. Historical PDF metadata is shown when present; upload and viewer are still a separate module.
+- Start or reopen a draft, write with a stylus or mouse, add pages, undo/redo, select pen width/color, erase a stroke, and enter optional typed notes, assessment, vitals, tests, plan and follow-up information.
+- Autosave after 1.2 seconds of inactivity. Manual retry on failure; prevent navigation while unsaved, and warn on browser unload. Recovery covers server-saved drafts, not unsent edits after a browser/device crash. No local persistent medical data.
+- Draft updates use optimistic version checks; exact retry is recognized. Ink is stored privately in content-addressed R2 objects with SHA-256 verification on retrieval. Prior ink versions/orphan objects are retained pending a tested lifecycle/garbage-collection policy. No destructive overwrite.
+- Finalize only after explicit review; finalized/legacy records cannot be overwritten or deleted through the application. Addenda are separate immutable rows. The content hash is integrity metadata, not a legally verified signature. Shared development auth does not establish individual clinician identity.
+- Medicine notepad remains the existing separate prototype; visit-linked prescribing, robust handwriting delivery and real-time pharmacy integration are separate work.
+- Apple Pencil behavior, actual pressure/palm rejection and clinical usability still require real-device testing. The browser suite uses synthetic data and simulated pointer input. Pen-only mode ignores touch; it is not an OS palm rejection guarantee.
+- Production RBAC, individual identity, signed clinical documentation, recovery testing, legal/clinical approval, full access audits and PDF integration remain release gates.
