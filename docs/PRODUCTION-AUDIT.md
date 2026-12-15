@@ -20,3 +20,6 @@ The original build and static smoke/schema checks passed. This change adds execu
 - Cashfree sandbox/live payment lifecycle and reconciliation; patient portal and notifications.
 - Backups, restore and outage drills; production infrastructure, privacy/residency review, independent security audit and clinical acceptance.
 - Browser suite uses Chromium mouse input, not an actual iPad or clinical trial.
+
+## Patient registry expansion
+See docs/PATIENT-REGISTRY.md for implemented patient demographics, full server search, duplicate review, registration retry protection, and versioned edits. Identity and data protection release gates are still open.

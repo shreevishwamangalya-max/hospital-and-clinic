@@ -41,10 +41,13 @@ test('browser: synthetic patient registration, search, consultation, handwritten
  await page.getByRole('button',{name:'Open workspace'}).click();
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();
  const name='Synthetic Browser Patient';
- let prompts=0;page.on('dialog',d=>d.accept(prompts++===0?name:'0000000001'));
  await page.getByRole('button',{name:'New patient'}).click();
+ await page.getByLabel('Full name (required)').fill(name);
+ await page.getByLabel('Mobile number').fill('0000000001');
+ await page.getByRole('button',{name:'Register patient'}).click();
+ await expect(page.getByText('Patient saved: '+name)).toBeVisible();
  await page.getByPlaceholder('Search patient name, mobile or patient ID').fill(name);
- await page.getByRole('button',{name:new RegExp(name)}).click();
+ await page.locator('.patient-result-main').filter({hasText:name}).click();
  await page.getByLabel('Doctor',{exact:true}).fill('Synthetic Browser Doctor');
  await page.getByLabel('Reason for visit').fill('Synthetic workflow');
  await page.getByLabel('Consultation notes').fill('Browser test note only');

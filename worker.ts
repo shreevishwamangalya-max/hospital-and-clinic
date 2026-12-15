@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { bodyLimit } from 'hono/body-limit';
+import { patientRoutes } from './server/patients';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -19,13 +20,7 @@ app.use('/api/*',async(c,next)=>{
  c.set('hospitalId',clinic.id);await next();
 });
 app.onError((e,c)=>{console.error('API error',e.name);return c.json({error:e instanceof z.ZodError?'Invalid input': 'Request failed'},400)});
-app.get('/api/patients',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM patients WHERE hospital_id=? ORDER BY created_at DESC LIMIT 200').bind(c.get('hospitalId')).all()).results}));
-app.post('/api/patients',async c=>{
- const p=await parse(c.req.raw,z.object({full_name:z.string().trim().min(2).max(200),phone:z.string().max(30).optional()}));
- const id=uuid();const mrn='PT-'+id.replace(/-/g,'').slice(0,10).toUpperCase();
- await c.env.DB.prepare('INSERT INTO patients(id,hospital_id,mrn,full_name,phone) VALUES(?,?,?,?,?)').bind(id,c.get('hospitalId'),mrn,p.full_name,p.phone||null).run();
- return c.json({id,mrn},201);
-});
+app.route('/api/patients', patientRoutes);
 app.get('/api/appointments',async c=>c.json({items:(await c.env.DB.prepare('SELECT a.*,p.full_name as patient_name FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id WHERE a.hospital_id=? ORDER BY starts_at DESC LIMIT 200').bind(c.get('hospitalId')).all()).results}));
 app.post('/api/appointments',async c=>{
  const p=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().trim().min(2).max(200),starts_at:z.string().datetime(),priority:z.enum(['routine','urgent']).default('routine')}));

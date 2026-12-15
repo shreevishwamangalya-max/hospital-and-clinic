@@ -10,7 +10,7 @@ Clinician workflow mapping, iPad handwriting benchmark, accessible prototypes, c
 Cloudflare Workers + Hono, React/Vite, D1 schema, private R2, hospital scoping and secure test fixtures. Production auth is not complete.
 
 ## Phase 2 – Reception
-Registration, duplicate checks, PDF migration, appointments and queue, online check-in, triage routing.
+Patient registration, searchable directory, duplicate review, demographics editing and patient pickers implemented (see PATIENT-REGISTRY.md). PDF migration, appointments and queue, online check-in, triage routing and controlled merge remain ongoing.
 
 ## Phase 3 – Doctor
 Chronological records, scanned PDF viewer, vitals/allergies, handwritten notes and medicine pad, clinical signing, autosave/recovery.

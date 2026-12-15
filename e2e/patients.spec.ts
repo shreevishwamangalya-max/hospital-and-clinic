@@ -1,0 +1,38 @@
+import { test, expect } from '@playwright/test';
+const headers={Authorization:'Bearer e2e-synthetic-only'};
+const other='11111111-1111-4111-8111-111111111111';
+test('patient registry: complete demographics, search, duplicate review, retry, edit and isolation',async({request})=>{
+ const create=(data:Record<string,unknown>)=>request.post('/api/patients',{headers,data});
+ const search=async(query:string,page=1,limit=25)=>(await (await request.post('/api/patients/search',{headers,data:{query,page,limit}})).json());
+ const key=crypto.randomUUID();const payload={full_name:'Synthetic   Registry Person',phone:'+91 00000 00022',birth_date:'1990-02-28',sex:'female',address:'Synthetic address only',emergency_name:'Synthetic Contact',emergency_phone:'0000000023',request_id:key};
+ const first=await create(payload);expect(first.status()).toBe(201);const {patient}=await first.json();expect(patient.full_name).toBe('Synthetic Registry Person');expect(patient.address).toBe(payload.address);
+ const retry=await create(payload);expect(retry.status()).toBe(200);expect((await retry.json()).id).toBe(patient.id);
+ expect((await create({...payload,address:'Different address'})).status()).toBe(409);
+ for(const q of ['registry person','0000000022','+91 00000 00022',patient.mrn])expect((await search(q)).items.some((p:any)=>p.id===patient.id)).toBeTruthy();
+ expect((await search('%')).items).toEqual([]);
+ expect((await search('Synthetic isolated patient')).items).toEqual([]);
+ expect((await request.get('/api/patients/'+other,{headers})).status()).toBe(404);
+ const dup=await create({...payload,request_id:crypto.randomUUID()});expect(dup.status()).toBe(409);expect((await dup.json()).matches.some((p:any)=>p.id===patient.id)).toBeTruthy();
+ const family={full_name:'Synthetic Family Member',phone:'0000000022',age_years:15,request_id:crypto.randomUUID()};
+ expect((await create(family)).status()).toBe(409);
+ const separate=await create({...family,duplicate_reason:'Verified as a separate family member'});expect(separate.status()).toBe(201);
+ expect((await search('0000000022')).items).toHaveLength(2);
+ for(const data of [{full_name:'X'},{full_name:'Synthetic Invalid Date',birth_date:'2025-02-30'},{full_name:'Synthetic Invalid Age',age_years:126},{full_name:'Synthetic Invalid Phone',phone:'abc'},{full_name:'Synthetic Both',age_years:30,birth_date:'1990-01-01'}])expect((await create(data)).status()).toBe(400);
+ const {request_id,...edit}=payload;
+ const updated=await request.put('/api/patients/'+patient.id,{headers,data:{...edit,full_name:'Synthetic Registry Person Updated',phone:'0000000044',address:'Updated synthetic address',version:patient.version}});
+ expect(updated.status()).toBe(200);const changed=(await updated.json()).patient;expect(changed.mrn).toBe(patient.mrn);expect(changed.version).toBe(2);expect(changed.address).toBe('Updated synthetic address');
+ expect((await request.put('/api/patients/'+patient.id,{headers,data:{...edit,version:patient.version}})).status()).toBe(409);
+ expect((await request.put('/api/patients/'+other,{headers,data:{...edit,version:1}})).status()).toBe(404);
+ const saved=await (await request.get('/api/patients/'+patient.id,{headers})).json();expect(saved.patient.full_name).toBe('Synthetic Registry Person Updated');
+ expect((await search('0000000044')).items[0].id).toBe(patient.id);
+ for(let i=0;i<3;i++)expect((await create({full_name:'Synthetic Pagination '+i})).status()).toBe(201);
+ const p1=await search('Synthetic Pagination',1,2),p2=await search('Synthetic Pagination',2,2);expect(p1.has_more).toBe(true);expect(p1.items).toHaveLength(2);expect(p2.items).toHaveLength(1);expect(p2.has_more).toBe(false);expect(p1.items.some((p:any)=>p.id===p2.items[0].id)).toBe(false);
+});
+test('reception browser: new patient, edit and duplicate warning',async({page})=>{
+ await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Patients/}).click();
+ await page.getByRole('button',{name:'New patient'}).click();await page.getByLabel('Full name (required)').fill('Synthetic Reception Patient');await page.getByLabel('Mobile number').fill('0000000055');await page.getByLabel('Age in years (if DOB unknown)').fill('42');await page.getByLabel('Address (optional)').fill('Synthetic address');await page.getByRole('button',{name:'Register patient'}).click();
+ await expect(page.getByText('Patient saved: Synthetic Reception Patient')).toBeVisible();
+ await page.getByRole('button',{name:'Edit Synthetic Reception Patient'}).click();await page.getByLabel('Full name (required)').fill('Synthetic Reception Patient Edited');await page.getByRole('button',{name:'Save changes'}).click();await expect(page.getByText('Patient saved: Synthetic Reception Patient Edited')).toBeVisible();
+ await page.getByRole('button',{name:'New patient'}).click();await page.getByLabel('Full name (required)').fill('Synthetic Reception Relative');await page.getByLabel('Mobile number').fill('0000000055');await page.getByRole('button',{name:'Register patient'}).click();await expect(page.getByText('Check for an existing patient')).toBeVisible();await page.getByLabel('I checked the matches; this is a different person.').check();await page.getByLabel('Reason for separate record').fill('Confirmed distinct family member');await page.getByRole('button',{name:'Register patient'}).click();await expect(page.getByText('Patient saved: Synthetic Reception Relative')).toBeVisible();
+ await page.getByPlaceholder('Search patient name, mobile or patient ID').fill('0000000055');await expect(page.locator('.patient-result-main').filter({hasText:'Synthetic Reception Patient Edited'})).toBeVisible();await expect(page.locator('.patient-result-main').filter({hasText:'Synthetic Reception Relative'})).toBeVisible();
+});
