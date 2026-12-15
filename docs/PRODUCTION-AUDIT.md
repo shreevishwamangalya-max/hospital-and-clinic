@@ -41,3 +41,5 @@ See DOCUMENTS.md. Upload, private storage and in-app rendering implemented; malw
 
 ## Live and payments
 See PAYMENTS-LIVE.md. No production Cashfree; mock CI only, real sandbox acceptance, permissions, refunds and settlement reconciliation pending.
+
+Sandbox refund ledger, fee settings and reconciliation UI added. No live credentials or live payment access. Merchant acceptance, staff roles, bank reconciliation and refund authorization remain open.

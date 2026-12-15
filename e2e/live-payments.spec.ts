@@ -147,3 +147,27 @@ test('payment late event: expired link closes only if unpaid; late payment flagg
  const after=await x.read();expect(after.receipt.id).toBe(cash.id);expect(after.receipt.method).toBe('cash');
  expect((await report()).exceptions).toBe(initial.exceptions+1);
 });
+
+test('configured doctor tariff locks new invoice and verified refund cannot exceed receipt',async({request})=>{
+ const x=await syntheticInvoice(request,'Refund Ledger');
+ const created=await x.create();expect(created.status()).toBe(200);const l=(await created.json()).link;
+ await setProvider(request,l.id,{link_status:'PAID',link_amount_paid:500});expect((await x.action('verify')).status()).toBe(200);
+ const d={amount_paise:15000,reason:'Synthetic refund',request_id:crypto.randomUUID(),confirmed:true};
+ const refund=await x.action('refunds',d);expect(refund.status()).toBe(200);const r=(await refund.json()).refund;expect(r.state).toBe('success');
+ const replay=await x.action('refunds',d);expect(replay.status()).toBe(200);expect((await replay.json()).refund.id).toBe(r.id);
+ expect((await x.action('refunds',{...d,amount_paise:40000,request_id:crypto.randomUUID()})).status()).toBe(409);
+ expect((await x.read()).receipt.amount_paise).toBe(50000);
+ const verified=await request.post(root+'/refunds/'+r.id+'/verify',{headers,data:{}});expect(verified.status()).toBe(200);
+ const doctorRes=await request.post('/api/appointments/doctors',{headers,data:{name:'Synthetic Tariff Test'}});const doctor=(await doctorRes.json()).id;
+ expect((await request.put(root+'/tariffs/'+doctor,{headers,data:{version:0,amount_paise:42000}})).status()).toBe(200);
+ expect((await request.put(root+'/tariffs/'+doctor,{headers,data:{version:0,amount_paise:1}})).status()).toBe(409);
+ const p=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Tariff Patient'}});const patient=(await p.json()).patient;
+ const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ expect((await request.put('/api/appointments/doctors/'+doctor+'/schedule',{headers,data:{day,opens_at:'00:00',closes_at:'23:59',slot_minutes:15}})).status()).toBe(200);
+ const a=await request.post('/api/appointments',{headers,data:{patient_id:patient.id,doctor_id:doctor,kind:'walk_in',request_id:crypto.randomUUID()}});expect(a.status()).toBe(201);const appt=(await a.json()).appointment;
+ const get=await request.get(root+'/consultation/'+appt.id,{headers});expect((await get.json()).suggested_fee).toBe(42000);
+ const create=(amount_paise:number)=>request.post(root+'/invoices',{headers,data:{kind:'consultation',reference_id:appt.id,amount_paise}});
+ expect((await create(1)).status()).toBe(409);expect((await create(42000)).status()).toBe(200);
+ expect((await request.put(root+'/tariffs/'+doctor,{headers,data:{version:1,amount_paise:45000}})).status()).toBe(200);
+ expect((await create(42000)).status()).toBe(200);
+});

@@ -6,7 +6,7 @@ import { AppointmentWorkspace, DoctorQueue } from './appointments';
 import { ConsultationWorkspace } from './consultations';
 import { PharmacyNotes, type Order } from './prescriptions';
 import { InventoryWorkspace } from './inventory';
-import {DailyPayments} from './payments';
+import {DailyPayments,PaymentOperations} from './payments';
 type Appt={id:string;patient_name:string;doctor_name:string;starts_at:string;priority:string};
 type Med={id:string;name:string;strength:string;quantity:number;reorder_level:number};
 const tokenKey='clinic-development-token';
@@ -27,7 +27,7 @@ function App(){const [token,setToken]=useState(sessionStorage.getItem(tokenKey)|
  {page==='Appointments'&&<AppointmentWorkspace initialPatient={appointmentPatient} onPatientConsumed={()=>setAppointmentPatient(null)} onChanged={refresh} onOpen={(p,name,appointmentId)=>openPatient(p,name,appointmentId)}/>}
  {page==='Doctor'&&<><div className="top"><div><h2>Doctor workspace</h2><p>Review the patient’s history, write and save the next visit.</p></div></div><div className="two doctor"><div className="panel"><fieldset disabled={visitDirty} style={{border:0,padding:0,margin:0,minWidth:0}}><DoctorQueue onOpen={(p,name,appointmentId)=>openPatient(p,name,appointmentId)}/><h3>Choose patient</h3><PatientPicker label="Find patient" selected={selected} onSelect={p=>openPatient(p)}/></fieldset>{visitDirty&&<p role="status">Save the current draft before choosing another patient.</p>}</div><div>{selected?<><ConsultationWorkspace key={selected.id+':'+(visitAppointment||'manual')} patient={selected} appointmentId={visitAppointment} initialDoctor={doctor} onDoctor={setDoctor} onDirty={reportDirty}/></>:<div className="panel"><p>Choose a patient to view their medical history and start a consultation.</p></div>}</div></div></>}
  {page==='Pharmacy'&&<><div className="top"><div><h2>Pharmacy</h2><p>Incoming medicine notes and stock.</p></div></div><InventoryWorkspace notes={<PharmacyNotes onChanged={refresh}/>} onChanged={refresh}/></>}
- {page==='Admin'&&<><h2>Clinic overview</h2><div className="cards"><Stat name="Patients" count={patientTotal}/><Stat name="Visits today" count={appointments.length}/><Stat name="Medicine orders" count={orders.length}/><Stat name="Medicines" count={medicines.length}/></div><DailyPayments/><div className="warning">This prototype has no individual staff login or permissions, live payment approval, or independently validated PDF security. It must not be used clinically yet.</div></>}
+ {page==='Admin'&&<><h2>Clinic overview</h2><div className="cards"><Stat name="Patients" count={patientTotal}/><Stat name="Visits today" count={appointments.length}/><Stat name="Medicine orders" count={orders.length}/><Stat name="Medicines" count={medicines.length}/></div><DailyPayments/><PaymentOperations/><div className="warning">This prototype has no individual staff login or permissions, live payment approval, or independently validated PDF security. It must not be used clinically yet.</div></>}
  </div></main></div>;
 }
 function Stat({name,count}:{name:string;count:number}){return <div className="stat"><small>{name}</small><strong>{count}</strong></div>}
