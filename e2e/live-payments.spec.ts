@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type APIRequestContext} from '@playwright/test';
 import {createHmac} from 'node:crypto';
 const headers={Authorization:'Bearer e2e-synthetic-only'};
 const secret='synthetic-ci-secret';
@@ -69,4 +69,81 @@ test('pharmacy online payment: verified cancellation, online versus cash exclusi
  const result=await post('/payments/invoices/'+inv.id+'/verify',{});expect(result.status()).toBe(200);expect((await result.json()).receipt.amount_paise).toBe(5000);
  const final=(await (await request.get('/api/pharmacy/sales/'+sale.id,{headers})).json()).sale;expect(final.online_paid_paise).toBe(5000);expect(final.online_state).toBe('paid');
  expect((await post('/pharmacy/sales/'+sale.id+'/cash',{confirmed:true})).status()).toBe(409);
+});
+
+async function syntheticInvoice(request:APIRequestContext,label:string,amount=50000){
+ const p=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Payment '+label}});expect(p.status()).toBe(201);const patient=(await p.json()).patient;
+ const d=await request.post('/api/appointments/doctors',{headers,data:{name:'Synthetic Payment Doctor '+label}});expect(d.status()).toBe(201);const doctor=(await d.json()).id;
+ const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ expect((await request.put('/api/appointments/doctors/'+doctor+'/schedule',{headers,data:{day,opens_at:'00:00',closes_at:'23:59',slot_minutes:15}})).status()).toBe(200);
+ const a=await request.post('/api/appointments',{headers,data:{patient_id:patient.id,doctor_id:doctor,kind:'walk_in',request_id:crypto.randomUUID()}});expect(a.status()).toBe(201);const appt=(await a.json()).appointment;
+ const r=await request.post(root+'/invoices',{headers,data:{kind:'consultation',reference_id:appt.id,amount_paise:amount}});expect(r.status()).toBe(200);
+ const invoice=(await r.json()).invoice;
+ const action=(path:string,data:unknown={})=>request.post(root+'/invoices/'+invoice.id+'/'+path,{headers,data});
+ const read=async()=>await (await request.get(root+'/consultation/'+appt.id,{headers})).json();
+ const create=(phone='9999999999')=>action('link',{phone,confirmed:true});
+ return {invoice,action,read,create};
+}
+async function setProvider(request:APIRequestContext,id:string,data:object){
+ const r=await request.post('http://127.0.0.1:8791/test/'+id,{headers:{'x-test-secret':secret},data});expect(r.status()).toBe(200);
+}
+async function signedEvent(request:APIRequestContext,id:string){
+ const body=JSON.stringify({type:'PAYMENT_LINK_EVENT',data:{link_id:id}}),stamp=String(Date.now());
+ return request.post('/api/cashfree/webhook',{headers:{'Content-Type':'application/json','x-webhook-timestamp':stamp,'x-webhook-signature':createHmac('sha256',secret).update(stamp+body).digest('base64')},data:body});
+}
+test('payment recovery: provider creates link but response is lost; same reference recovered',async({request})=>{
+ const x=await syntheticInvoice(request,'Response Lost');
+ expect((await x.create('9999999998')).status()).toBe(502);
+ const pending=await x.read();expect(pending.link.state).toBe('pending');expect(pending.link.url).toBeNull();expect(pending.receipt).toBeNull();
+ expect((await x.action('cash',{confirmed:true})).status()).toBe(409);
+ expect((await x.create('9999999999')).status()).toBe(409);
+ const retry=await x.create('9999999998');expect(retry.status()).toBe(200);
+ expect((await retry.json()).link.id).toBe(pending.link.id);
+ await setProvider(request,pending.link.id,{link_status:'PAID',link_amount_paid:500});
+ const events=await Promise.all([signedEvent(request,pending.link.id),signedEvent(request,pending.link.id),x.action('verify')]);
+ expect(events.map(r=>r.status())).toEqual([200,200,200]);
+ const paid=await x.read();expect(paid.receipt.amount_paise).toBe(50000);expect(paid.link.state).toBe('paid');
+ expect((await x.read()).receipt.id).toBe(paid.receipt.id);
+});
+test('payment verification: partial payment and mismatched amount cannot settle or reopen collection',async({request})=>{
+ const x=await syntheticInvoice(request,'Mismatch');const r=await x.create();expect(r.status()).toBe(200);const l=(await r.json()).link;
+ await setProvider(request,l.id,{link_amount:501,link_status:'PAID',link_amount_paid:501});
+ expect((await x.action('verify')).status()).toBe(502);
+ let state=await x.read();expect(state.receipt).toBeNull();expect(state.link.state).toBe('review');expect(state.link.url).toBeNull();
+ expect((await x.action('cash',{confirmed:true})).status()).toBe(409);expect((await x.create()).status()).toBe(409);
+ await setProvider(request,l.id,{link_amount:500,link_status:'PARTIALLY_PAID',link_amount_paid:100});
+ expect((await x.action('verify')).status()).toBe(200);
+ state=await x.read();expect(state.receipt).toBeNull();expect(state.link.state).toBe('review');
+ expect((await x.action('cancel-link',{confirmed:true})).status()).toBe(409);
+ await setProvider(request,l.id,{link_status:'PAID',link_amount_paid:500});
+ expect((await signedEvent(request,l.id)).status()).toBe(200);
+ expect((await x.read()).receipt.amount_paise).toBe(50000);
+});
+test('payment race: cash and online link cannot both win; zero fee and consent checks',async({request})=>{
+ const x=await syntheticInvoice(request,'Race');
+ expect((await x.action('link',{phone:'9999999999',confirmed:false})).status()).toBe(400);
+ expect((await x.action('link',{phone:'123',confirmed:true})).status()).toBe(400);
+ const results=await Promise.all([x.create(),x.action('cash',{confirmed:true})]);
+ expect(results.map(r=>r.status()).sort()).toEqual([200,409]);
+ const state=await x.read();
+ if(state.receipt){expect(state.receipt.method).toBe('cash');expect(state.link).toBeNull();expect((await x.create()).status()).toBe(409)}
+ else{expect(state.link.state).toBe('pending');expect((await x.action('cash',{confirmed:true})).status()).toBe(409)}
+ const free=await syntheticInvoice(request,'Zero Fee',0);
+ expect((await free.create()).status()).toBe(400);
+ expect((await free.action('cash',{confirmed:true})).status()).toBe(200);
+ expect((await free.read()).receipt.amount_paise).toBe(0);
+});
+test('payment late event: expired link closes only if unpaid; late payment flagged, no duplicate receipt',async({request})=>{
+ const x=await syntheticInvoice(request,'Late Event');
+ const r=await x.create();expect(r.status()).toBe(200);const l=(await r.json()).link;
+ const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ const report=async()=>await (await request.get(root+'/daily?day='+day,{headers})).json();
+ const initial=await report();
+ await setProvider(request,l.id,{link_status:'EXPIRED',link_amount_paid:0});
+ expect((await x.action('verify')).status()).toBe(200);expect((await x.read()).link).toBeNull();
+ expect((await x.action('cash',{confirmed:true})).status()).toBe(200);const cash=(await x.read()).receipt;
+ await setProvider(request,l.id,{link_status:'PAID',link_amount_paid:500});
+ expect((await signedEvent(request,l.id)).status()).toBe(200);expect((await signedEvent(request,l.id)).status()).toBe(200);
+ const after=await x.read();expect(after.receipt.id).toBe(cash.id);expect(after.receipt.method).toBe('cash');
+ expect((await report()).exceptions).toBe(initial.exceptions+1);
 });

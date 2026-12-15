@@ -28,7 +28,7 @@ async function provider(e:Bindings,path:string,body?:object,requestId?:string):P
 function check(i:Invoice,l:Link,p:Provider){if(p.link_id!==l.id||paise(p.link_amount)!==i.amount_paise||l.provider_id&&l.provider_id!==String(p.cf_link_id))throw Error('Provider reference or amount mismatch; manual reconciliation required')}
 function safeUrl(url:string|undefined){if(!url)return null;const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||!['payments-test.cashfree.com','payments.cashfree.com'].includes(u.hostname))throw Error('Unexpected payment URL');return u.href}
 async function reconcile(e:Bindings,i:Invoice,l:Link,p:Provider){
- check(i,l,p);const db=e.DB,amount=paise(p.link_amount_paid);
+ const db=e.DB;let amount:number;try{check(i,l,p);amount=paise(p.link_amount_paid)}catch(e){if(l.state==='pending'||l.state==='review'){await db.prepare("UPDATE payment_links SET state='review',url=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('pending','review')").bind(l.id).run();await db.prepare('INSERT INTO payment_exceptions(id,hospital_id,link_id,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),i.hospital_id,l.id,'Provider reference or amount mismatch; manual reconciliation required').run()}throw e}
  if(l.state==='paid')return;
  if(l.state==='closed'){if(amount>0||p.link_status==='PAID')await db.prepare('INSERT INTO payment_exceptions(id,hospital_id,link_id,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),i.hospital_id,l.id,'Provider reported payment after link closed; reconcile manually').run();return;}
  if(p.link_status==='PAID'&&amount===i.amount_paise){
