@@ -1,0 +1,13 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS hospitals(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS patients(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),mrn TEXT NOT NULL,full_name TEXT NOT NULL,phone TEXT,birth_date TEXT,sex TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(hospital_id,mrn));
+CREATE INDEX IF NOT EXISTS patients_search ON patients(hospital_id,full_name,phone);
+CREATE TABLE IF NOT EXISTS appointments(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),patient_id TEXT NOT NULL REFERENCES patients(id),doctor_name TEXT NOT NULL,starts_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'booked',priority TEXT NOT NULL DEFAULT 'routine',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS appointments_schedule ON appointments(hospital_id,starts_at);
+CREATE TABLE IF NOT EXISTS encounters(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),patient_id TEXT NOT NULL REFERENCES patients(id),doctor_name TEXT NOT NULL,chief_complaint TEXT,notes TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS encounters_patient ON encounters(hospital_id,patient_id,created_at);
+CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),patient_id TEXT NOT NULL REFERENCES patients(id),kind TEXT NOT NULL,object_key TEXT NOT NULL UNIQUE,sha256 TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS pharmacy_orders(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),patient_id TEXT NOT NULL REFERENCES patients(id),doctor_name TEXT NOT NULL,notes TEXT,strokes_key TEXT,status TEXT NOT NULL DEFAULT 'sent',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS medicines(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),name TEXT NOT NULL,strength TEXT,unit TEXT DEFAULT 'tablet',quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),reorder_level INTEGER DEFAULT 10,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),actor TEXT NOT NULL,operation TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO hospitals(id,name) VALUES('demo-clinic','Synthetic demonstration clinic');
