@@ -9,6 +9,7 @@ ALTER TABLE encounters ADD COLUMN ink_hash TEXT;
 ALTER TABLE encounters ADD COLUMN updated_at TEXT;
 ALTER TABLE encounters ADD COLUMN finalized_at TEXT;
 ALTER TABLE encounters ADD COLUMN content_hash TEXT;
+ALTER TABLE encounters ADD COLUMN allergy_snapshot_json TEXT;
 ALTER TABLE encounters ADD COLUMN request_id TEXT;
 ALTER TABLE encounters ADD COLUMN request_hash TEXT;
 CREATE UNIQUE INDEX encounter_request ON encounters(hospital_id,request_id) WHERE request_id IS NOT NULL;

@@ -117,6 +117,7 @@ appointmentRoutes.post('/:id/status',async c=>{
  const p=statusSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
  const h=c.get('hospitalId'),db=c.env.DB,v=await visit(db,h,c.req.param('id')),d=p.data;if(!v)return c.json({error:'Appointment not found'},404);
  const transitions:Record<string,string[]>={booked:['waiting','cancelled','no_show'],waiting:['in_consultation','cancelled'],in_consultation:['consultation_done'],consultation_done:['completed']};
+ if(d.status==='consultation_done')return c.json({error:'Finalize the linked consultation in the doctor workspace first'},409);
  if(v.version!==d.version||!transitions[v.status]?.includes(d.status))return c.json({error:'Appointment changed or invalid status transition'},409);
  const day=dayOf(),now=new Date().toISOString();
  if(d.status==='waiting'&&v.visit_day!==day)return c.json({error:'Check-in is available on the appointment date. Reschedule if needed.'},409);

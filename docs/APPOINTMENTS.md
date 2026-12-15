@@ -5,7 +5,7 @@
 - Select existing patient, doctor and date, then an available time. The server verifies both schedule and overlapping doctor/patient bookings in a single atomic SQL write. Exact retries return the same booking ID.
 - Walk-in now creates a waiting visit and unique clinic/day token without reserving a future time. Requires a doctor scheduled today; the clinic must verify actual doctor presence. An already booked patient arriving today must use Check in rather than creating a duplicate walk-in.
 - On the appointment date, Check in assigns the next token. Reception can record clinician-assessed priority with clinician name and reason. Urgent medical emergencies require immediate clinical assessment, not queue automation.
-- Start consultation → Finish consultation → Check out. Only one active consultation per doctor and one active queue visit per patient. Unfinished prior-day visits stay visible. Completing status does not sign medical notes or settle bills.
+- Start consultation → Finalize clinical consultation in doctor workspace → Check out. Only one active consultation per doctor and one active queue visit per patient. Unfinished prior-day visits stay visible. Finalizing preserves the clinical note; checkout does not settle bills or verify a legal electronic signature.
 - Reschedule only booked appointments; cancellation and no-show require reasons. No-show allowed after the slot ends. Follow-up links to a completed visit for the same patient.
 - Daily list and doctor queue refresh every 10 seconds while mounted and show errors if disconnected. No WebSocket claim. Use Refresh when needed.
 - All dates/times for scheduling use Asia/Kolkata (IST); stored UTC timestamps. Dashboard date filter is clinic-local.

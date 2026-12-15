@@ -40,7 +40,10 @@ test('appointments API: schedules, conflict prevention, retry, reschedule, cance
  const start=await post('/'+w2.id+'/status',{version:2,status:'in_consultation'});expect(start.status()).toBe(200);
  expect((await post('/'+w1.id+'/status',{version:1,status:'in_consultation'})).status()).toBe(409);
  expect((await post('/'+w2.id+'/status',{version:3,status:'completed'})).status()).toBe(409);
- expect((await post('/'+w2.id+'/status',{version:3,status:'consultation_done'})).status()).toBe(200);
+ expect((await post('/'+w2.id+'/status',{version:3,status:'consultation_done'})).status()).toBe(409);
+ const encounter=await request.post('/api/consultations',{headers,data:{patient_id:p2,doctor_name:'Synthetic Appointment Doctor Two',appointment_id:w2.id,request_id:crypto.randomUUID()}});expect(encounter.status()).toBe(201);const e=(await encounter.json()).encounter;expect(e.doctor_name).toBe('Synthetic Appointment Doctor One');
+ expect((await request.put('/api/consultations/'+e.id,{headers,data:{version:1,doctor_name:e.doctor_name,clinical:{notes:'Synthetic completed visit'},ink:[[]]}})).status()).toBe(200);
+ expect((await request.post('/api/consultations/'+e.id+'/finalize',{headers,data:{version:2,confirmed:true}})).status()).toBe(200);
  expect((await post('/'+w2.id+'/status',{version:4,status:'completed'})).status()).toBe(200);
  expect((await post('/'+w1.id+'/status',{version:1,status:'in_consultation'})).status()).toBe(200);
  const follow=await post('',{patient_id:p2,doctor_id:d2,starts_at:slots[3].starts_at,followup_of:w2.id,request_id:crypto.randomUUID()});expect(follow.status()).toBe(201);
