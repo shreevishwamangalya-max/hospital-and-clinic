@@ -171,3 +171,13 @@ test('configured doctor tariff locks new invoice and verified refund cannot exce
  expect((await request.put(root+'/tariffs/'+doctor,{headers,data:{version:1,amount_paise:45000}})).status()).toBe(200);
  expect((await create(42000)).status()).toBe(200);
 });
+
+test('pending refund reserves balance and prevents new request',async({request})=>{
+ const x=await syntheticInvoice(request,'Pending Refund');const l=(await (await x.create()).json()).link;
+ await setProvider(request,l.id,{link_status:'PAID',link_amount_paid:500});expect((await x.action('verify')).status()).toBe(200);
+ const d={amount_paise:12300,reason:'Synthetic pending refund',request_id:crypto.randomUUID(),confirmed:true};
+ const r=await x.action('refunds',d);expect(r.status()).toBe(200);const refund=(await r.json()).refund;expect(refund.state).toBe('pending');
+ expect((await x.action('refunds',{...d,request_id:crypto.randomUUID()})).status()).toBe(409);
+ const replay=await x.action('refunds',d);expect(replay.status()).toBe(200);expect((await replay.json()).refund.id).toBe(refund.id);
+ const reconcile=await request.get(root+'/reconciliation',{headers});expect((await reconcile.json()).refunds.some((r:any)=>r.id===refund.id)).toBeTruthy();
+});
