@@ -43,3 +43,30 @@ test('payment browser: consultation fee, hosted QR and cash blocked until verifi
  const s=(await (await request.get(root+'/consultation/'+appointment.id,{headers})).json());await request.post('http://127.0.0.1:8791/test/'+s.link.id,{headers:{'x-test-secret':secret},data:{link_status:'PAID',link_amount_paid:500}});
  await card.getByRole('button',{name:'Verify with Cashfree'}).click();await expect(card.getByText(/Payment recorded · Cashfree verified/)).toBeVisible();
 });
+
+test('pharmacy online payment: verified cancellation, online versus cash exclusion and bill status',async({request})=>{
+ const post=(path:string,data:unknown)=>request.post('/api'+path,{headers,data});
+ const p=await post('/patients',{full_name:'Synthetic Online Pharmacy Patient'});expect(p.status()).toBe(201);const patient=(await p.json()).patient;
+ const e=await post('/consultations',{patient_id:patient.id,doctor_name:'Synthetic Payment Clinician',request_id:crypto.randomUUID()});const enc=(await e.json()).encounter;
+ const d=await post('/prescriptions',{encounter_id:enc.id,request_id:crypto.randomUUID()});const rx=(await d.json()).prescription;
+ expect((await request.put('/api/prescriptions/'+rx.id,{headers,data:{version:1,ink:[[{points:[{x:.1,y:.2},{x:.3,y:.4}],color:'#173e51',width:2.4}]]}})).status()).toBe(200);
+ expect((await post('/prescriptions/'+rx.id+'/issue',{version:2,delivery:'pharmacy',confirmed:true,allergy_version:0})).status()).toBe(200);
+ expect((await post('/pharmacy/orders/'+rx.id+'/status',{version:1,status:'received'})).status()).toBe(200);
+ expect((await post('/pharmacy/orders/'+rx.id+'/status',{version:2,status:'preparing',reviewed:true})).status()).toBe(200);
+ const m=await post('/pharmacy/medicines',{name:'Synthetic Online Payment Stock',unit:'tablet'});expect(m.status()).toBe(201);const medicine=(await m.json()).id;
+ const s=await post('/pharmacy/suppliers',{name:'Synthetic Payment Supplier'});const supplier=(await s.json()).id;
+ expect((await post('/pharmacy/purchases',{medicine_id:medicine,supplier_id:supplier,batch_no:'PAY',expiry_day:'2031-01-01',quantity:3,cost_paise:1000,price_paise:2500,invoice_ref:'PAY-SYN',request_id:crypto.randomUUID()})).status()).toBe(201);
+ const items=[{medicine_id:medicine,quantity:2}],plan=(await (await post('/pharmacy/dispense/preview',{items})).json());
+ const saleRes=await post('/pharmacy/orders/'+rx.id+'/dispense',{version:3,request_id:crypto.randomUUID(),confirmed:true,items,complete:true,expected_total_paise:plan.total_paise,expected_allocations:plan.allocations.map(({batch_id,quantity,price_paise}:any)=>({batch_id,quantity,price_paise}))});expect(saleRes.status()).toBe(201);const sale=(await saleRes.json()).sale;
+ const i=await post('/payments/invoices',{kind:'pharmacy',reference_id:sale.id,amount_paise:1});expect(i.status()).toBe(200);const inv=(await i.json()).invoice;expect(inv.amount_paise).toBe(5000);
+ const create=()=>post('/payments/invoices/'+inv.id+'/link',{phone:'9999999999',confirmed:true});
+ const l=await create();expect(l.status()).toBe(200);const first=(await l.json()).link;
+ expect((await post('/pharmacy/sales/'+sale.id+'/cash',{confirmed:true})).status()).toBe(409);
+ expect((await post('/pharmacy/returns',{sale_line_id:sale.lines[0].id,quantity:1,reason:'Synthetic return',request_id:crypto.randomUUID()})).status()).toBe(409);
+ const cancel=await post('/payments/invoices/'+inv.id+'/cancel-link',{confirmed:true});expect(cancel.status()).toBe(200);expect((await cancel.json()).link).toBeNull();
+ const retry=await create();expect(retry.status()).toBe(200);const next=(await retry.json()).link;expect(next.id).not.toBe(first.id);
+ await request.post('http://127.0.0.1:8791/test/'+next.id,{headers:{'x-test-secret':secret},data:{link_status:'PAID',link_amount_paid:50}});
+ const result=await post('/payments/invoices/'+inv.id+'/verify',{});expect(result.status()).toBe(200);expect((await result.json()).receipt.amount_paise).toBe(5000);
+ const final=(await (await request.get('/api/pharmacy/sales/'+sale.id,{headers})).json()).sale;expect(final.online_paid_paise).toBe(5000);expect(final.online_state).toBe('paid');
+ expect((await post('/pharmacy/sales/'+sale.id+'/cash',{confirmed:true})).status()).toBe(409);
+});

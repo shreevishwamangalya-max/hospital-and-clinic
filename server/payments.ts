@@ -32,6 +32,7 @@ async function reconcile(e:Bindings,i:Invoice,l:Link,p:Provider){
  if(l.state==='paid')return;
  if(l.state==='closed'){if(amount>0||p.link_status==='PAID')await db.prepare('INSERT INTO payment_exceptions(id,hospital_id,link_id,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),i.hospital_id,l.id,'Provider reported payment after link closed; reconcile manually').run();return;}
  if(p.link_status==='PAID'&&amount===i.amount_paise){
+  await db.prepare('UPDATE payment_links SET provider_id=coalesce(provider_id,?) WHERE id=? AND state IN (\'pending\',\'review\')').bind(String(p.cf_link_id),l.id).run();
   await db.prepare("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise,link_id) VALUES(?,?,?,'cashfree',?,?) ON CONFLICT DO NOTHING").bind(uuid(),i.hospital_id,i.id,i.amount_paise,l.id).run();
   const r=await receipt(db,i.id);if(!r||r.method!=='cashfree')throw Error('Payment reconciliation conflict');
  }else if(['CANCELLED','EXPIRED'].includes(p.link_status)&&amount===0){
