@@ -55,4 +55,18 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE encounter_addenda SET notes='Changed' WHERE id='a1'")
 
+    def test_prescription_issue_atomic_and_immutable(self):
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('p1','demo-clinic','P1','Synthetic')")
+        self.db.execute("INSERT INTO encounters(id,hospital_id,patient_id,doctor_name,state) VALUES('e1','demo-clinic','p1','Synthetic Doctor','draft')")
+        self.db.execute("INSERT INTO prescriptions(id,hospital_id,patient_id,encounter_id,doctor_name,request_id) VALUES('r1','demo-clinic','p1','e1','Synthetic Doctor','request1')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO prescriptions(id,hospital_id,patient_id,encounter_id,doctor_name,request_id) VALUES('r2','demo-clinic','p1','e1','Synthetic Doctor','request2')")
+        self.db.execute("UPDATE prescriptions SET state='issued',delivery='pharmacy',ink_key='synthetic/key',ink_hash='hash',version=2 WHERE id='r1'")
+        self.assertEqual(self.db.execute("SELECT patient_id,encounter_id,status FROM pharmacy_orders WHERE id='r1'").fetchone(),('p1','e1','sent'))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE prescriptions SET instructions='Changed' WHERE id='r1'")
+        self.db.execute("UPDATE pharmacy_orders SET status='preparing' WHERE id='r1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE prescriptions SET state='cancelled',version=3 WHERE id='r1'")
+
 if __name__=='__main__': unittest.main()

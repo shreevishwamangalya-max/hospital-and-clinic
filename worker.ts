@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { patientRoutes } from './server/patients';
 import { appointmentRoutes } from './server/appointments';
 import { consultationRoutes } from './server/consultations';
+import { prescriptionRoutes, orderRoutes } from './server/prescriptions';
 
 type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string}};
 const app=new Hono<Env>();
@@ -25,31 +26,8 @@ app.onError((e,c)=>{console.error('API error',e.name);return c.json({error:e ins
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
-app.get('/api/pharmacy/orders',async c=>c.json({items:(await c.env.DB.prepare('SELECT o.*,p.full_name AS patient_name,p.mrn FROM pharmacy_orders o JOIN patients p ON p.id=o.patient_id AND p.hospital_id=o.hospital_id WHERE o.hospital_id=? ORDER BY o.created_at DESC LIMIT 100').bind(c.get('hospitalId')).all()).results}));
-app.post('/api/pharmacy/orders',async c=>{
- const d=await parse(c.req.raw,z.object({patient_id:z.string().uuid(),doctor_name:z.string().min(2),notes:z.string().max(4000),strokes:z.array(z.object({points:z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(2).max(15000)})).min(1).max(1000)}));
- const found=await c.env.DB.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),d.patient_id).first();if(!found)return c.json({error:'Patient not found'},404);
- const id=uuid();const key=c.get('hospitalId')+'/orders/'+id+'.json';const data=JSON.stringify(d.strokes);if(data.length>2000000)return c.json({error:'Note too large'},413);
- await c.env.DOCUMENTS.put(key,data,{httpMetadata:{contentType:'application/json'}});
- try{await c.env.DB.prepare('INSERT INTO pharmacy_orders(id,hospital_id,patient_id,doctor_name,notes,strokes_key) VALUES(?,?,?,?,?,?)').bind(id,c.get('hospitalId'),d.patient_id,d.doctor_name,d.notes,key).run()}catch(e){await c.env.DOCUMENTS.delete(key);throw e}
- return c.json({id,status:'sent'},201);
-});
-app.get('/api/pharmacy/orders/:id/strokes',async c=>{
- const o=await c.env.DB.prepare('SELECT strokes_key FROM pharmacy_orders WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),c.req.param('id')).first<{strokes_key:string}>();
- if(!o)return c.json({error:'Order not found'},404);
- const object=await c.env.DOCUMENTS.get(o.strokes_key);if(!object)return c.json({error:'Order note missing'},404);
- return c.json({strokes:JSON.parse(await object.text())});
-});
-app.post('/api/pharmacy/orders/:id/status',async c=>{
- const {status}=await parse(c.req.raw,z.object({status:z.enum(['received','preparing','dispensed'])}));
- const row=await c.env.DB.prepare('SELECT status FROM pharmacy_orders WHERE hospital_id=? AND id=?').bind(c.get('hospitalId'),c.req.param('id')).first<{status:string}>();
- if(!row)return c.json({error:'Order not found'},404);
- const transitions:Record<string,string>={sent:'received',received:'preparing',preparing:'dispensed'};
- if(transitions[row.status]!==status)return c.json({error:'Invalid workflow transition'},409);
- const updated=await c.env.DB.prepare('UPDATE pharmacy_orders SET status=? WHERE hospital_id=? AND id=? AND status=?').bind(status,c.get('hospitalId'),c.req.param('id'),row.status).run();
- if(!updated.meta.changes)return c.json({error:'Concurrent update'},409);
- return c.json({status});
-});
+app.route('/api/prescriptions', prescriptionRoutes);
+app.route('/api/pharmacy/orders', orderRoutes);
 app.get('/api/pharmacy/medicines',async c=>c.json({items:(await c.env.DB.prepare('SELECT * FROM medicines WHERE hospital_id=? ORDER BY name LIMIT 200').bind(c.get('hospitalId')).all()).results}));
 app.post('/api/pharmacy/medicines',async c=>{
  const d=await parse(c.req.raw,z.object({name:z.string().min(2),strength:z.string().optional(),quantity:z.number().int().min(0),reorder_level:z.number().int().min(0)}));

@@ -69,3 +69,6 @@ See APPOINTMENTS.md: doctor hours, available slots, overlapping booking preventi
 
 ## Doctor workspace expansion
 See CONSULTATIONS.md for the visit notebook, patient timeline, allergies, draft versioning and autosave, R2 handwriting, finalization and immutable addenda. Production identity and clinical acceptance are pending.
+
+## Medicine notepad expansion
+See PRESCRIPTIONS.md: visit-linked drafts, original handwriting, issue/send or record-only, pharmacy acknowledgement, clarification and cancellation. Live delivery and stock ledger remain separate.

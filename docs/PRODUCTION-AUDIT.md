@@ -29,3 +29,6 @@ See APPOINTMENTS.md. Core staff scheduling and queue workflow expanded; recurrin
 
 ## Consultation expansion
 See CONSULTATIONS.md. Core notebook and finalized-record integrity implemented; independent clinician attribution, verified signing, PDF migration, actual iPad testing, prescription linkage and production security remain outstanding.
+
+## Prescription notepad expansion
+See PRESCRIPTIONS.md. Visit linkage, immutable issuance and pharmacy handoff implemented; clinician identity, legal signing, real-device testing, clinical approval, real-time delivery and safe dispensing remain open.

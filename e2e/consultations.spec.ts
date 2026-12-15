@@ -39,7 +39,7 @@ test('doctor browser: save handwritten draft, reload and recover, review and fin
  const openPatient=async()=>{await page.locator('.nav').getByRole('button',{name:/Doctor/}).click();await page.getByLabel('Find patient').fill(p.mrn);await page.locator('.patient-picker .record').filter({hasText:p.full_name}).click()};
  await openPatient();await page.getByLabel('Doctor',{exact:true}).fill(doctor);await page.getByRole('button',{name:'Start consultation'}).click();
  await page.getByLabel('Reason for visit').fill('Synthetic notebook visit');await page.getByLabel('Consultation notes (optional typing)').fill('Notebook autosave sample');
- const canvas=page.getByLabel('Write consultation notes');const b=await canvas.boundingBox();if(!b)throw Error('Canvas missing');await page.mouse.move(b.x+30,b.y+30);await page.mouse.down();await page.mouse.move(b.x+140,b.y+80,{steps:10});await page.mouse.up();
+ const canvas=page.getByLabel('Write consultation notes');await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox();if(!b)throw Error('Canvas missing');await page.mouse.move(b.x+30,b.y+30);await page.mouse.down();await page.mouse.move(b.x+140,b.y+80,{steps:10});await page.mouse.up();
  await page.getByRole('button',{name:'Add page'}).click();await expect(page.getByText('Page 2 of 2')).toBeVisible();
  await expect(page.getByText('Draft saved',{exact:true})).toBeVisible({timeout:10000});
  const list=(await (await request.get('/api/consultations/patients/'+p.id,{headers})).json()).items;const details=(await (await request.get('/api/consultations/'+list[0].id,{headers})).json()).encounter;expect(details.ink[0].length).toBeGreaterThan(0);expect(details.ink).toHaveLength(2);
