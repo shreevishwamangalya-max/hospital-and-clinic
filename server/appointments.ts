@@ -126,7 +126,6 @@ appointmentRoutes.post('/:id/status',async c=>{
  let set='status=?,status_reason=?,version=version+1',extra:unknown[]=[],guard='',guards:unknown[]=[];
  if(d.status==='waiting'){set+=',queue_day=?,token=(SELECT coalesce(max(token),0)+1 FROM appointments WHERE hospital_id=? AND queue_day=?),checked_in_at=?';extra=[day,h,day,now];guard=" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND patient_id=? AND id<>? AND status IN ('waiting','in_consultation','consultation_done'))";guards=[h,v.patient_id,v.id]}
  if(d.status==='in_consultation'){set+=',consultation_started_at=?';extra=[now];guard=" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND id<>? AND status='in_consultation')";guards=[h,v.doctor_id,v.id]}
- if(d.status==='consultation_done'){set+=',consultation_finished_at=?';extra=[now]}
  if(d.status==='completed'){set+=',checked_out_at=?';extra=[now]}
  const r=await db.prepare('UPDATE appointments SET '+set+' WHERE hospital_id=? AND id=? AND version=? AND status=?'+guard).bind(d.status,d.reason||null,...extra,h,v.id,d.version,v.status,...guards).run();
  return r.meta.changes?c.json({appointment:await item(db,h,v.id)}):c.json({error:'Queue changed or the doctor/patient is already in an active consultation'},409);
