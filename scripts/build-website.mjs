@@ -50,7 +50,7 @@ function rich(text){
  if(lines.every(l=>/^\s*\|/.test(l))&&lines.length>1){const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(s=>inline(s.trim()));html.push('<div class="table-scroll"><table><thead><tr>'+cells(lines[0]).map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+lines.slice(1).filter(l=>!/^\s*\|?[\s:|-]+$/.test(l)).map(l=>'<tr>'+cells(l).map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');continue}
  let current='',parts=[];const close=()=>{if(current){parts.push('</'+current+'>');current=''}};
  for(const line of lines){const h=/^(#{1,6})\s+(.+)$/.exec(line),bullet=/^\s*(?:[-*]|\d+\.)\s+(.+)$/.exec(line);
- if(h){close();const n=Math.min(4,h[1].length+1);parts.push('<h'+n+'>'+inline(h[2])+'</h'+n+'>')}
+ if(h){close();const n=Math.max(2,Math.min(4,h[1].length));parts.push('<h'+n+'>'+inline(h[2])+'</h'+n+'>')}
  else if(bullet){const tag=/^\s*\d/.test(line)?'ol':'ul';if(current!==tag){close();parts.push('<'+tag+'>');current=tag}parts.push('<li>'+inline(bullet[1])+'</li>')}
  else{close();parts.push('<p>'+inline(line)+'</p>')}}
  close();html.push(parts.join(''))}

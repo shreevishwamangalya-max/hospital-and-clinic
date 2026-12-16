@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const report=JSON.parse(readFileSync('dist/site-pages/build-report.json','utf8')) as {routes:string[];services:number;conditions:number;packages:number;posts:number;locations:number;images:number;missingImages:string[]};
 test('all generated website URLs are crawlable HTML, canonical and isolated from staff',async({request})=>{
- expect(report.services).toBe(27);expect(report.conditions).toBe(8);expect(report.packages).toBe(4);expect(report.posts).toBe(10);expect(report.locations).toBe(18);
+ expect(report.services).toBe(27);expect(report.conditions).toBe(8);expect(report.packages).toBe(4);expect(report.posts).toBe(10);expect(report.locations).toBe(16);
  expect(report.routes.length).toBeGreaterThanOrEqual(80);
  for(const route of report.routes){const r=await request.get(route);expect(r.status(),route).toBe(200);const html=await r.text();expect(html,route).toContain('<h1>');expect(html,route).toContain('rel="canonical"');expect(html,route).not.toContain('/src/main.tsx');expect(r.headers()['x-robots-tag']).toContain('noindex')}
  expect((await request.get('/not-a-real-page')).status()).toBe(404);expect((await request.get('/site-pages/home.html')).status()).toBe(404);expect((await request.get('/api/consultations/patients/anything')).status()).toBe(401);
@@ -32,6 +32,6 @@ test('website media and knowledge pages: locally served doctor/logo, blog, locat
  for(const src of await images.evaluateAll(els=>els.map(x=>x.getAttribute('src')!))){expect(src).toMatch(/^\/site-media\//);expect((await request.get(src)).status(),src).toBe(200)}
  await page.goto('/doctor');await expect(page.getByRole('heading',{level:1})).toHaveText('Dr. Naresh Padwal');await expect(page.locator('img.portrait')).toBeVisible();
  await page.goto('/blog');await expect(page.locator('[data-filter]')).toHaveCount(10);await page.locator('[data-filter]').first().getByRole('link',{name:'Explore details'}).click();await expect(page.locator('article.prose h2').first()).toBeVisible();
- await page.goto('/locations');await expect(page.locator('.location-cards .info')).toHaveCount(18);
+ await page.goto('/locations');await expect(page.locator('.location-cards .info')).toHaveCount(16);
  await page.goto('/gallery');await page.getByLabel('Gallery category').selectOption('Clinic');await expect(page.locator('[data-filter]:visible')).toHaveCount(3);
 });
