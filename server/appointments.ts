@@ -118,10 +118,11 @@ appointmentRoutes.post('/:id/reschedule',async c=>{
  const p=moveSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
  const h=c.get('hospitalId'),db=c.env.DB,v=await visit(db,h,c.req.param('id')),d=p.data;if(!v)return c.json({error:'Appointment not found'},404);
  if(v.status!=='booked'||v.kind!=='scheduled'||v.version!==d.version)return c.json({error:'Only an unchanged booked appointment can be rescheduled'},409);
+ if(!await db.prepare("SELECT id FROM patients WHERE hospital_id=? AND id=? AND registration_state='verified'").bind(h,v.patient_id).first())return c.json({error:'Verify patient identity before staff rescheduling'},409);
  const doc=await doctor(db,h,d.doctor_id);if(!doc||!doc.active)return c.json({error:'Doctor not available'},404);
  const start=new Date(d.starts_at).toISOString(),day=dayOf(new Date(start)),s=await schedule(db,h,doc.id,day),end=slotFor(s,start,day);if(!s||!end||+new Date(start)<Date.now())return c.json({error:'Choose a future available slot'},409);
- const r=await db.prepare("UPDATE appointments SET doctor_id=?,doctor_name=?,starts_at=?,ends_at=?,visit_day=?,status_reason=?,version=version+1 WHERE hospital_id=? AND id=? AND version=? AND status='booked' AND "+conflictSql+" AND "+stillScheduled).bind(doc.id,doc.name,start,end,day,d.reason,h,v.id,d.version,h,v.id,doc.id,v.patient_id,end,start,h,doc.id,day,s.version).run();
- return r.meta.changes?c.json({appointment:await item(db,h,v.id)}):c.json({error:'Slot or appointment changed. Refresh and select another time.'},409);
+ try{const r=await db.prepare("UPDATE appointments SET doctor_id=?,doctor_name=?,starts_at=?,ends_at=?,visit_day=?,status_reason=?,version=version+1 WHERE hospital_id=? AND id=? AND version=? AND status='booked' AND "+conflictSql+" AND "+stillScheduled).bind(doc.id,doc.name,start,end,day,d.reason,h,v.id,d.version,h,v.id,doc.id,v.patient_id,end,start,h,doc.id,day,s.version).run();
+ return r.meta.changes?c.json({appointment:await item(db,h,v.id)}):c.json({error:'Slot or appointment changed. Refresh and select another time.'},409)}catch{return c.json({error:'Payment or appointment conflict; reconcile before rescheduling'},409)}
 });
 appointmentRoutes.post('/:id/priority',async c=>{
  const p=prioritySchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
@@ -146,6 +147,6 @@ appointmentRoutes.post('/:id/status',async c=>{
  if(d.status==='waiting'){set+=',queue_day=?,token=(SELECT coalesce(max(token),0)+1 FROM appointments WHERE hospital_id=? AND queue_day=?),checked_in_at=?';extra=[day,h,day,now];guard=" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND patient_id=? AND id<>? AND status IN ('waiting','in_consultation','consultation_done'))";guards=[h,v.patient_id,v.id]}
  if(d.status==='in_consultation'){set+=',consultation_started_at=?';extra=[now];guard=" AND NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND id<>? AND status='in_consultation')";guards=[h,v.doctor_id,v.id]}
  if(d.status==='completed'){set+=',checked_out_at=?';extra=[now]}
- const r=await db.prepare('UPDATE appointments SET '+set+' WHERE hospital_id=? AND id=? AND version=? AND status=?'+guard).bind(d.status,d.reason||null,...extra,h,v.id,d.version,v.status,...guards).run();
- return r.meta.changes?c.json({appointment:await item(db,h,v.id)}):c.json({error:'Queue changed or the doctor/patient is already in an active consultation'},409);
+ try{const r=await db.prepare('UPDATE appointments SET '+set+' WHERE hospital_id=? AND id=? AND version=? AND status=?'+guard).bind(d.status,d.reason||null,...extra,h,v.id,d.version,v.status,...guards).run();
+ return r.meta.changes?c.json({appointment:await item(db,h,v.id)}):c.json({error:'Queue changed or the doctor/patient is already in an active consultation'},409)}catch{return c.json({error:'Payment or appointment conflict; reconcile before changing status'},409)}
 });

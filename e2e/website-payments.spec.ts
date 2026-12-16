@@ -54,3 +54,23 @@ test('paid website booking: quote, hold, forged webhook, provider verification, 
  const url=await page.locator('#checkout-link').getAttribute('href');const id3=new URL(url!).pathname.split('/').at(-1)!;await provider(request,id3,{link_status:'PAID',link_amount_paid:500});expect((await webhook(request,id3)).status()).toBe(200);
  await page.getByRole('button',{name:'Check payment status'}).click();await expect(page.locator('#booking-result')).toContainText('Payment verified. Appointment confirmed.');
 });
+
+test('paid website cancellation: preserves fee, rotates capability and routes pre-review refund to reconciliation',async({request})=>{
+ const d=await request.post('/api/appointments/doctors',{headers:staff,data:{name:'Synthetic Paid Cancellation Doctor'}});expect(d.status()).toBe(201);const doctor=(await d.json()).id;
+ expect((await request.put('/api/appointments/doctors/'+doctor+'/schedule',{headers:staff,data:{day:day(),opens_at:'09:00',closes_at:'12:00',slot_minutes:30}})).status()).toBe(200);
+ expect((await request.put('/api/appointments/doctors/'+doctor+'/public-booking',{headers:staff,data:{enabled:true}})).status()).toBe(200);
+ expect((await request.put('/api/payments/tariffs/'+doctor,{headers:staff,data:{amount_paise:50000,version:0}})).status()).toBe(200);
+ const slots=(await (await request.get('/api/public/slots?'+new URLSearchParams({doctor_id:doctor,day:day()}))).json()).slots;
+ const {createHash,randomBytes}=await import('node:crypto'),code=randomBytes(32).toString('hex'),next=randomBytes(32).toString('hex'),hash=(v:string)=>createHash('sha256').update(v).digest('hex');
+ const body={request_id:crypto.randomUUID(),doctor_id:doctor,starts_at:slots[0].starts_at,full_name:'Synthetic Paid Cancellation',phone:'9999999984',service:'consultation',consent:true,payment_consent:true,challenge:'synthetic-ci-challenge',coupon:'',expected_amount_paise:50000,manage_code_hash:hash(code)};
+ const booking=await request.post('/api/public/bookings',{headers:pub,data:body});expect(booking.status()).toBe(201);const held=await booking.json(),id=new URL(held.checkout_url).pathname.split('/').at(-1)!;
+ const view=()=>request.post('/api/public/manage/view',{headers:pub,data:{code}});
+ expect((await (await view()).json()).can_change).toBe(false);
+ await provider(request,id,{link_status:'PAID',link_amount_paid:500});expect((await webhook(request,id)).status()).toBe(200);
+ const before=await (await view()).json();expect(before.can_change).toBe(true);expect(before.paid_paise).toBe(50000);
+ const moved=await request.post('/api/public/manage/change',{headers:pub,data:{code,next_hash:hash(next),version:before.version,generation:before.generation,operation:'reschedule',starts_at:slots[1].starts_at,confirmed:true}});expect(moved.status()).toBe(200);const after=await moved.json();expect(after.paid_paise).toBe(50000);
+ const final=randomBytes(32).toString('hex'),cancel=await request.post('/api/public/manage/change',{headers:pub,data:{code:next,next_hash:hash(final),version:after.version,generation:after.generation,operation:'cancel',confirmed:true}});expect(cancel.status()).toBe(200);expect((await cancel.json()).reconciliation_state).toBe('review_required');
+ const cases=await request.get('/api/website-management/cancellations',{headers:staff});expect(cases.status()).toBe(200);const row=(await cases.json()).items.find((x:any)=>x.booking_id===held.reference);expect(row.amount_paise).toBe(50000);expect(row.invoice_id).toBeNull();
+ const record=await request.post('/api/website-management/cancellations/'+held.reference+'/record',{headers:staff,data:{confirmed:true,external_reference:'synthetic-ref',reason:'Synthetic manual merchant resolution'}});expect(record.status()).toBe(200);
+ expect((await (await request.post('/api/public/manage/view',{headers:pub,data:{code:final}})).json()).reconciliation_state).toBe('manual_recorded');
+});
