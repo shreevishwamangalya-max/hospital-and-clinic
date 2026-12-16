@@ -20,3 +20,9 @@ test('staff release dashboard: record and resolve a privacy review',async({page}
  await page.getByLabel('Internal privacy case reference').fill('synthetic-browser-review');await page.getByRole('button',{name:'Create privacy review'}).click();await expect(page.getByText('Privacy review recorded.')).toBeVisible();
  await page.locator('.patient-feedback').filter({hasText:'synthetic-browser-review'}).getByRole('button',{name:'Review privacy case'}).click();await page.getByLabel('Privacy review state').selectOption('resolved');await page.getByLabel('Operational review reason').fill('Synthetic review completed');await page.getByRole('button',{name:'Save privacy review'}).click();await expect(page.getByText('Privacy review updated.')).toBeVisible();
 });
+
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+test('release operations: read-only local deployment smoke probe',async()=>{
+ const r=await promisify(execFile)(process.execPath,['scripts/probe-release.mjs','http://127.0.0.1:8788','local'],{timeout:30000});expect(r.stdout).toContain('PASS /healthz');expect(r.stdout).toContain('PASS /api/patients');expect(r.stdout).not.toContain('FAIL');
+});

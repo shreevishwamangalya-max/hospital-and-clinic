@@ -5,12 +5,15 @@
 ## 1. Acceptance and exact commit
 Check out the cumulative Part 10 branch and review all stacked PRs. Verify CI for that exact SHA (unit, schema, migration/backup, TypeScript, public/staff browser/API suite and dedicated mock paid release journey). Verify the separate Release candidate dry run workflow for that SHA. The journey verifies public booking and staff calendar exclusion, payment idempotency/amount verification, private capability, identity review, consultation, R2 ink, pharmacy stock/dispensing/cash billing, completed queue and opt-out. Near IST midnight when no same-day paid slot remains it checks that a future appointment cannot check in early and exercises a same-patient walk-in separately. No real money or patient data. Browser tests use Chromium, not real iPad/iPhone/Android or clinical operators.
   
+## Dependency reproducibility
+Commit the npm lockfile and use npm ci. The release audit found high-severity advisories in the initial Rollup, Sharp and Zod resolution. Upgrade to Rollup 4.71.1, Sharp 0.35.6 and Zod 4.6.7; the isolated lockfile audit reported zero known advisories at resolution time. CI independently runs npm audit --audit-level=high and blocks high/critical findings, builds, and retests the locked set. This is not a comprehensive application or supply-chain security audit. Review future advisories, dependency updates and provenance before release.
+
 ## 2. Isolated staging infrastructure
 An authorized Cloudflare account operator must provision distinct Worker, D1, R2, Durable Object namespace and staging hostname. Do not reuse production resource IDs. Configure Cloudflare Access in front of staging (including custom domain and API) before exposure; allow only invited test users. Confirm private R2 (no public bucket URL/custom domain). The generated config disables workers.dev and preview URLs. Protect the staging domain with Access; external provider webhook acceptance requires a narrowly scoped independently verified signed-webhook exception, never an unrestricted API bypass. Stage with synthetic records only. Configure backups and retention, observability and alerts without PHI or request payloads, and review location/data-processing requirements. Real domain ownership and DNS changes are operator-only, not performed here.
 
 Set nonsecret variables from your verified staging inventory: CLINIC_CF_ACCOUNT_ID, CLINIC_D1_ID, CLINIC_WORKER_NAME, CLINIC_D1_NAME, CLINIC_R2_BUCKET, CLINIC_HOSPITAL_ID, CLINIC_ORIGIN, CLINIC_RELEASE_SHA (exact git commit). Staging resource names and hospital ID must end in -staging, exact HTTPS staging.* origin with no path; production names must end in -production. Names alone do not establish isolation: independently verify IDs and account. No synthetic auth flags or credential hashes. Run from repo root:
 ```sh
-npm install --no-audit --no-fund
+npm ci --no-audit --no-fund
 npm run build
 node scripts/prepare-release.mjs staging wrangler.release.staging.json
 npx wrangler deploy --config wrangler.release.staging.json --dry-run
