@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
+import type {Identity} from './auth';
 import { z } from 'zod';
-type Env={Bindings:{DB:D1Database},Variables:{hospitalId:string}};
+type Env={Bindings:{DB:D1Database},Variables:{hospitalId:string;identity:Identity}};
 export const appointmentRoutes=new Hono<Env>();
 const id=()=>crypto.randomUUID();
 const dayOf=(date=new Date())=>new Date(date.getTime()+330*60000).toISOString().slice(0,10);
@@ -71,7 +72,7 @@ appointmentRoutes.get('/slots',async c=>{
 });
 appointmentRoutes.get('/',async c=>{
  const h=c.get('hospitalId'),db=c.env.DB;const day=validDay.safeParse(c.req.query('day')||dayOf());if(!day.success)return c.json({error:'Invalid date'},400);
- const d=c.req.query('doctor_id'),p=c.req.query('patient_id'),queue=c.req.query('queue')==='1';
+ const d=c.get('identity')?.role==='doctor'?c.get('identity').doctor_id:c.req.query('doctor_id'),p=c.req.query('patient_id'),queue=c.req.query('queue')==='1';
  const where=['a.hospital_id=?',queue?"(a.queue_day=? OR a.status IN ('waiting','in_consultation','consultation_done'))":'a.visit_day=?'];const values=[h,day.data];if(d){where.push('a.doctor_id=?');values.push(d)}if(p){where.push('a.patient_id=?');values.push(p)}
  const items=(await db.prepare(join+' WHERE '+where.join(' AND ')+" ORDER BY CASE WHEN a.status='in_consultation' THEN 0 WHEN a.status='waiting' AND a.priority='urgent' THEN 1 WHEN a.status='waiting' THEN 2 WHEN a.status='booked' THEN 3 ELSE 4 END,CASE WHEN a.status='waiting' THEN a.checked_in_at ELSE a.starts_at END,a.token,a.id LIMIT 501").bind(...values).all()).results;
  return c.json({items:items.slice(0,500),truncated:items.length>500,day:day.data});

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
+import type {Identity} from './auth';
 import { z } from 'zod';
-type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket},Variables:{hospitalId:string}};
+type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket},Variables:{hospitalId:string;identity:Identity}};
 export const consultationRoutes=new Hono<Env>();
 const key=z.string().min(1).max(100);
 const name=z.string().trim().min(2).max(200);
@@ -14,12 +15,12 @@ const content=z.object({doctor_name:name,clinical,ink});
 const startSchema=z.object({patient_id:key,doctor_name:name,appointment_id:key.optional(),request_id:z.string().uuid()});
 const updateSchema=content.extend({version:z.number().int().min(1)});
 const safetySchema=z.object({version:z.number().int().min(0),allergy_status:z.enum(['unknown','none_reported','reported']),allergy_notes:short}).refine(v=>v.allergy_status!=='reported'||!!v.allergy_notes,{message:'Enter the reported allergy details'});
-type Encounter={id:string;hospital_id:string;patient_id:string;doctor_id:string|null;appointment_id:string|null;doctor_name:string;state:string;version:number;clinical_json:string;ink_key:string|null;ink_hash:string|null;chief_complaint:string|null;notes:string|null;created_at:string;updated_at:string|null;finalized_at:string|null;content_hash:string|null;request_hash:string|null;allergy_snapshot_json:string|null};
+type Encounter={author_staff_id:string|null;id:string;hospital_id:string;patient_id:string;doctor_id:string|null;appointment_id:string|null;doctor_name:string;state:string;version:number;clinical_json:string;ink_key:string|null;ink_hash:string|null;chief_complaint:string|null;notes:string|null;created_at:string;updated_at:string|null;finalized_at:string|null;content_hash:string|null;request_hash:string|null;allergy_snapshot_json:string|null};
 const patient=async(db:D1Database,h:string,p:string)=>db.prepare('SELECT id,mrn,full_name,phone,birth_date,sex,age_years,age_recorded_on,version FROM patients WHERE hospital_id=? AND id=?').bind(h,p).first();
 const get=async(db:D1Database,h:string,id:string)=>db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND id=?').bind(h,id).first<Encounter>();
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
 const err=(r:{error:{issues:{message:string}[]}})=>({error:r.error.issues[0]?.message||'Check consultation details'});
-function display(e:Encounter){return {id:e.id,patient_id:e.patient_id,doctor_id:e.doctor_id,appointment_id:e.appointment_id,doctor_name:e.doctor_name,state:e.state,version:e.version,created_at:e.created_at,updated_at:e.updated_at,finalized_at:e.finalized_at,content_hash:e.content_hash,allergy_snapshot:e.allergy_snapshot_json?JSON.parse(e.allergy_snapshot_json):null,clinical:{chief_complaint:e.chief_complaint||'',notes:e.notes||'',assessment:'',plan:'',vitals:'',investigations:'',followup_date:null,followup_instructions:'',...JSON.parse(e.clinical_json||'{}')}}}
+function display(e:Encounter){return {author_staff_id:e.author_staff_id,id:e.id,patient_id:e.patient_id,doctor_id:e.doctor_id,appointment_id:e.appointment_id,doctor_name:e.doctor_name,state:e.state,version:e.version,created_at:e.created_at,updated_at:e.updated_at,finalized_at:e.finalized_at,content_hash:e.content_hash,allergy_snapshot:e.allergy_snapshot_json?JSON.parse(e.allergy_snapshot_json):null,clinical:{chief_complaint:e.chief_complaint||'',notes:e.notes||'',assessment:'',plan:'',vitals:'',investigations:'',followup_date:null,followup_instructions:'',...JSON.parse(e.clinical_json||'{}')}}}
 async function details(db:D1Database,bucket:R2Bucket,h:string,e:Encounter){
  let pages:unknown=[[]];
  if(e.ink_key){const obj=await bucket.get(e.ink_key);if(!obj)throw new Error('Missing consultation handwriting');const raw=await obj.text();if(await hash(raw)!==e.ink_hash)throw new Error('Handwriting integrity failure');pages=JSON.parse(raw)}
@@ -42,22 +43,25 @@ consultationRoutes.put('/patients/:patientId/allergies',async c=>{
 });
 consultationRoutes.post('/',async c=>{
  const parsed=startSchema.safeParse(await c.req.json());if(!parsed.success)return c.json(err(parsed),400);
- const p=parsed.data,h=c.get('hospitalId'),db=c.env.DB;const fingerprint=await hash(JSON.stringify(p));
+ const p=parsed.data,h=c.get('hospitalId'),db=c.env.DB,actor=c.get('identity');if(actor?.role==='doctor')p.doctor_name=actor.doctor_name||actor.display_name;const fingerprint=await hash(JSON.stringify(p));
  if(!await patient(db,h,p.patient_id))return c.json({error:'Patient not found'},404);
  const prior=await db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND request_id=?').bind(h,p.request_id).first<Encounter>();
+ if(prior&&actor?.role==='doctor'&&prior.author_staff_id!==actor.id)return c.json({error:'Consultation belongs to another clinician'},403);
  if(prior)return prior.request_hash===fingerprint?c.json({encounter:await details(db,c.env.DOCUMENTS,h,prior),replayed:true}):c.json({error:'Consultation reference already used'},409);
- let doctorName=p.doctor_name,doctorId:string|null=null;
+ let doctorName=p.doctor_name,doctorId:string|null=actor?.role==='doctor'?actor.doctor_id:null;
  if(p.appointment_id){
   const a=await db.prepare('SELECT patient_id,doctor_id,doctor_name,status FROM appointments WHERE hospital_id=? AND id=?').bind(h,p.appointment_id).first<{patient_id:string;doctor_id:string;doctor_name:string;status:string}>();
+  if(actor?.role==='doctor'&&a?.doctor_id!==actor.doctor_id)return c.json({error:'Appointment assigned to another clinician'},403);
   if(!a||a.patient_id!==p.patient_id)return c.json({error:'Appointment not found for this patient'},404);
   const existing=await db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND appointment_id=?').bind(h,p.appointment_id).first<Encounter>();
+  if(existing&&actor?.role==='doctor'&&existing.author_staff_id!==actor.id)return c.json({error:'Consultation belongs to another clinician'},403);
   if(existing)return c.json({encounter:await details(db,c.env.DOCUMENTS,h,existing),replayed:true});
   if(a.status!=='in_consultation')return c.json({error:'Start the consultation from the waiting queue first'},409);
   doctorName=a.doctor_name;doctorId=a.doctor_id;
  }
  const id=crypto.randomUUID();
- const r=await db.prepare("INSERT INTO encounters(id,hospital_id,patient_id,doctor_name,doctor_id,appointment_id,state,updated_at,request_id,request_hash) SELECT ?,?,?,?,?,?,'draft',CURRENT_TIMESTAMP,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND id=? AND patient_id=? AND doctor_id=? AND status='in_consultation')) ON CONFLICT DO NOTHING").bind(id,h,p.patient_id,doctorName,doctorId,p.appointment_id||null,p.request_id,fingerprint,p.appointment_id||null,h,p.appointment_id||null,p.patient_id,doctorId).run();
- if(!r.meta.changes){const again=await db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND (request_id=? OR appointment_id=?)').bind(h,p.request_id,p.appointment_id||null).first<Encounter>();if(again&&again.patient_id===p.patient_id&&(again.request_hash===fingerprint||p.appointment_id&&again.appointment_id===p.appointment_id))return c.json({encounter:await details(db,c.env.DOCUMENTS,h,again),replayed:true});return c.json({error:'Consultation changed. Refresh and reopen.'},409)}
+ const r=await db.prepare("INSERT INTO encounters(id,hospital_id,patient_id,doctor_name,doctor_id,appointment_id,state,updated_at,request_id,request_hash,author_staff_id) SELECT ?,?,?,?,?,?,'draft',CURRENT_TIMESTAMP,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND id=? AND patient_id=? AND doctor_id=? AND status='in_consultation')) ON CONFLICT DO NOTHING").bind(id,h,p.patient_id,doctorName,doctorId,p.appointment_id||null,p.request_id,fingerprint,actor?.role==='doctor'?actor.id:null,p.appointment_id||null,h,p.appointment_id||null,p.patient_id,doctorId).run();
+ if(!r.meta.changes){const again=await db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND (request_id=? OR appointment_id=?)').bind(h,p.request_id,p.appointment_id||null).first<Encounter>();if(again&&actor?.role==='doctor'&&again.author_staff_id!==actor.id)return c.json({error:'Consultation belongs to another clinician'},403);if(again&&again.patient_id===p.patient_id&&(again.request_hash===fingerprint||p.appointment_id&&again.appointment_id===p.appointment_id))return c.json({encounter:await details(db,c.env.DOCUMENTS,h,again),replayed:true});return c.json({error:'Consultation changed. Refresh and reopen.'},409)}
  return c.json({encounter:await details(db,c.env.DOCUMENTS,h,(await get(db,h,id))!)},201);
 });
 consultationRoutes.get('/:id',async c=>{
@@ -66,6 +70,8 @@ consultationRoutes.get('/:id',async c=>{
 consultationRoutes.put('/:id',async c=>{
  const parsed=updateSchema.safeParse(await c.req.json());if(!parsed.success)return c.json(err(parsed),400);
  const p=parsed.data,h=c.get('hospitalId'),db=c.env.DB,e=await get(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);
+ if(c.get('identity')?.role==='doctor'&&e.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this consultation'},403);
+ if(c.get('identity')?.role==='doctor')p.doctor_name=e.doctor_name;
  if(e.state!=='draft')return c.json({error:'Finalized records cannot be edited. Add a correction instead.'},409);
  const inkRaw=JSON.stringify(p.ink);if(inkRaw.length>1800000)return c.json({error:'Handwriting too large. Use a shorter note or a new visit.'},413);
  const inkHash=await hash(inkRaw),clinicalRaw=JSON.stringify(p.clinical);
@@ -85,6 +91,7 @@ consultationRoutes.put('/:id',async c=>{
 consultationRoutes.post('/:id/finalize',async c=>{
  const parsed=z.object({version:z.number().int().min(1),confirmed:z.literal(true)}).safeParse(await c.req.json());if(!parsed.success)return c.json({error:'Review and confirm the consultation first'},400);
  const h=c.get('hospitalId'),db=c.env.DB,e=await get(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);
+ if(c.get('identity')?.role==='doctor'&&e.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this consultation'},403);
  if(e.state==='finalized'&&e.version===parsed.data.version+1)return c.json({encounter:await details(db,c.env.DOCUMENTS,h,e),replayed:true});
  if(e.state!=='draft'||e.version!==parsed.data.version)return c.json({error:'Draft changed. Save and review again.'},409);
  if(await db.prepare("SELECT id FROM prescriptions WHERE hospital_id=? AND encounter_id=? AND state='draft'").bind(h,e.id).first())return c.json({error:'Review and issue the saved medicine draft, or discard it explicitly, before finalizing this consultation.'},409);
@@ -100,8 +107,9 @@ consultationRoutes.post('/:id/finalize',async c=>{
 consultationRoutes.post('/:id/addenda',async c=>{
  const p=z.object({request_id:z.string().uuid(),author_name:name,reason:z.string().trim().min(3).max(500),notes:z.string().trim().min(1).max(20000)}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
  const h=c.get('hospitalId'),db=c.env.DB,e=await get(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);if(e.state==='draft')return c.json({error:'Edit the draft instead'},409);
+ const actor=c.get('identity');if(actor?.role==='doctor')p.data.author_name=actor.doctor_name||actor.display_name;
  const digest=await hash(JSON.stringify({encounter:e.id,...p.data})),id=p.data.request_id;
- const r=await db.prepare('INSERT INTO encounter_addenda(id,hospital_id,encounter_id,author_name,reason,notes,request_hash) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(id,h,e.id,p.data.author_name,p.data.reason,p.data.notes,digest).run();
+ const r=await db.prepare('INSERT INTO encounter_addenda(id,hospital_id,encounter_id,author_name,reason,notes,request_hash,author_staff_id) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(id,h,e.id,p.data.author_name,p.data.reason,p.data.notes,digest,actor?.role==='doctor'?actor.id:null).run();
  if(!r.meta.changes){const prev=await db.prepare('SELECT request_hash FROM encounter_addenda WHERE hospital_id=? AND encounter_id=? AND id=?').bind(h,e.id,id).first<{request_hash:string}>();if(prev?.request_hash!==digest)return c.json({error:'Correction reference already used'},409)}
  return c.json({encounter:await details(db,c.env.DOCUMENTS,h,e)},r.meta.changes?201:200);
 });

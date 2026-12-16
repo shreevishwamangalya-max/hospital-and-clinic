@@ -1,0 +1,16 @@
+CREATE TABLE staff_accounts(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),username TEXT NOT NULL,display_name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','reception','doctor','pharmacist')),doctor_id TEXT REFERENCES doctors(id),state TEXT NOT NULL DEFAULT 'invited' CHECK(state IN ('invited','active','disabled')),password_hash TEXT,password_salt TEXT,totp_cipher TEXT,totp_step INTEGER NOT NULL DEFAULT -1,invite_hash TEXT,invite_expires INTEGER,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(hospital_id,username),CHECK((role='doctor')=(doctor_id IS NOT NULL)));
+CREATE UNIQUE INDEX staff_doctor_unique ON staff_accounts(hospital_id,doctor_id) WHERE doctor_id IS NOT NULL AND state<>'disabled';
+CREATE TABLE staff_sessions(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),staff_id TEXT NOT NULL REFERENCES staff_accounts(id),expires INTEGER NOT NULL,last_seen INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX staff_sessions_account ON staff_sessions(staff_id,revoked);
+CREATE TABLE auth_throttle(bucket TEXT PRIMARY KEY,window INTEGER NOT NULL,attempts INTEGER NOT NULL);
+CREATE TABLE staff_access_log(id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),actor_id TEXT NOT NULL,operation TEXT NOT NULL,route TEXT NOT NULL,status INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX staff_access_history ON staff_access_log(hospital_id,created_at,id);
+CREATE TRIGGER staff_access_no_update BEFORE UPDATE ON staff_access_log BEGIN SELECT RAISE(ABORT,'audit immutable'); END;
+CREATE TRIGGER staff_access_no_delete BEFORE DELETE ON staff_access_log BEGIN SELECT RAISE(ABORT,'audit immutable'); END;
+CREATE TRIGGER staff_doctor_scope BEFORE INSERT ON staff_accounts WHEN NEW.doctor_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM doctors WHERE id=NEW.doctor_id AND hospital_id=NEW.hospital_id AND active=1) BEGIN SELECT RAISE(ABORT,'doctor scope mismatch'); END;
+CREATE TRIGGER staff_identity_guard BEFORE UPDATE ON staff_accounts WHEN NEW.id<>OLD.id OR NEW.hospital_id<>OLD.hospital_id OR NEW.username<>OLD.username OR NEW.role<>OLD.role OR NEW.doctor_id IS NOT OLD.doctor_id BEGIN SELECT RAISE(ABORT,'staff identity immutable'); END;
+CREATE TRIGGER staff_last_admin BEFORE UPDATE ON staff_accounts WHEN OLD.role='admin' AND OLD.state='active' AND NEW.state<>'active' AND NOT EXISTS(SELECT 1 FROM staff_accounts WHERE hospital_id=OLD.hospital_id AND role='admin' AND state='active' AND id<>OLD.id) BEGIN SELECT RAISE(ABORT,'last active administrator'); END;
+CREATE TRIGGER staff_revoke AFTER UPDATE ON staff_accounts WHEN NEW.version<>OLD.version BEGIN UPDATE staff_sessions SET revoked=1 WHERE staff_id=NEW.id; END;
+ALTER TABLE encounters ADD COLUMN author_staff_id TEXT REFERENCES staff_accounts(id);
+ALTER TABLE encounter_addenda ADD COLUMN author_staff_id TEXT REFERENCES staff_accounts(id);
+CREATE TRIGGER encounter_staff_identity BEFORE UPDATE ON encounters WHEN NEW.author_staff_id IS NOT OLD.author_staff_id BEGIN SELECT RAISE(ABORT,'encounter author immutable'); END;

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
+import type {Identity} from './auth';
 import { z } from 'zod';
-type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket},Variables:{hospitalId:string}};
+type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket},Variables:{hospitalId:string;identity:Identity}};
 export const prescriptionRoutes=new Hono<Env>();
 export const orderRoutes=new Hono<Env>();
 const key=z.string().min(1).max(100),version=z.number().int().min(1);
@@ -12,7 +13,7 @@ type Rx={id:string;hospital_id:string;patient_id:string;encounter_id:string;doct
 type Allergy={allergy_status:string;allergy_notes:string;version:number;updated_at:string|null};
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
 const get=(db:D1Database,h:string,id:string)=>db.prepare('SELECT * FROM prescriptions WHERE hospital_id=? AND id=?').bind(h,id).first<Rx>();
-const encounter=(db:D1Database,h:string,id:string)=>db.prepare('SELECT id,patient_id,doctor_name,state FROM encounters WHERE hospital_id=? AND id=?').bind(h,id).first<{id:string;patient_id:string;doctor_name:string;state:string}>();
+const encounter=(db:D1Database,h:string,id:string)=>db.prepare('SELECT id,patient_id,doctor_name,state,author_staff_id FROM encounters WHERE hospital_id=? AND id=?').bind(h,id).first<{id:string;patient_id:string;doctor_name:string;state:string;author_staff_id:string|null}>();
 const allergy=async(db:D1Database,h:string,p:string):Promise<Allergy>=>await db.prepare('SELECT allergy_status,allergy_notes,version,updated_at FROM patient_safety WHERE hospital_id=? AND patient_id=?').bind(h,p).first<Allergy>()||{allergy_status:'unknown',allergy_notes:'',version:0,updated_at:null};
 const err=(p:{error:{issues:{message:string}[]}})=>({error:p.error.issues[0]?.message||'Invalid medicine note'});
 const usable=(ink:Pages)=>ink.some(page=>page.some(s=>s.points.length>=2&&s.points.some(p=>p.x!==s.points[0].x||p.y!==s.points[0].y)));
@@ -31,6 +32,7 @@ prescriptionRoutes.get('/encounters/:id',async c=>{
 prescriptionRoutes.post('/',async c=>{
  const p=z.object({encounter_id:key,request_id:z.string().uuid()}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
  const h=c.get('hospitalId'),db=c.env.DB,e=await encounter(db,h,p.data.encounter_id);if(!e)return c.json({error:'Consultation not found'},404);
+ if(c.get('identity')?.role==='doctor'&&e.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician can issue a medicine note'},403);
  if(!['draft','finalized'].includes(e.state))return c.json({error:'Historical imported notes cannot issue a new prescription'},409);
  const prior=await db.prepare('SELECT * FROM prescriptions WHERE hospital_id=? AND request_id=?').bind(h,p.data.request_id).first<Rx>();
  if(prior)return prior.encounter_id===e.id?c.json({prescription:await detail(db,c.env.DOCUMENTS,h,prior),replayed:true}):c.json({error:'Request reference already used'},409);
@@ -43,7 +45,7 @@ prescriptionRoutes.post('/',async c=>{
 prescriptionRoutes.get('/:id',async c=>{const h=c.get('hospitalId'),r=await get(c.env.DB,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);return c.json({prescription:await detail(c.env.DB,c.env.DOCUMENTS,h,r)})});
 prescriptionRoutes.put('/:id',async c=>{
  const p=z.object({version,ink:pages,instructions:z.string().max(4000).default('')}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
- const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(r.state!=='draft')return c.json({error:'Issued notes are read-only'},409);
+ const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(c.get('identity')?.role==='doctor'&&(await encounter(db,h,r.encounter_id))?.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this medicine note'},403);if(r.state!=='draft')return c.json({error:'Issued notes are read-only'},409);
  const raw=JSON.stringify(p.data.ink);if(raw.length>1800000)return c.json({error:'Handwriting too large'},413);const digest=await hash(raw);
  if(r.version!==p.data.version){if(r.version===p.data.version+1&&r.ink_hash===digest&&r.instructions===p.data.instructions)return c.json({prescription:await detail(db,c.env.DOCUMENTS,h,r),replayed:true});return c.json({error:'Draft changed elsewhere. Reload before editing.'},409)}
  const object=h+'/prescriptions/'+r.id+'/'+digest+'.json';if(r.ink_hash!==digest)await c.env.DOCUMENTS.put(object,raw,{httpMetadata:{contentType:'application/json'}});
@@ -53,7 +55,7 @@ prescriptionRoutes.put('/:id',async c=>{
 });
 prescriptionRoutes.post('/:id/issue',async c=>{
  const p=z.object({version,delivery:z.enum(['pharmacy','record_only']),confirmed:z.literal(true),allergy_version:z.number().int().min(0)}).safeParse(await c.req.json());if(!p.success)return c.json({error:'Review handwriting, patient identity and allergy status before confirming'},400);
- const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);
+ const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(c.get('identity')?.role==='doctor'&&(await encounter(db,h,r.encounter_id))?.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this medicine note'},403);
  if(r.state==='issued'&&r.version===p.data.version+1&&r.delivery===p.data.delivery&&r.allergy_version===p.data.allergy_version)return c.json({prescription:await detail(db,c.env.DOCUMENTS,h,r),replayed:true});
  if(r.state!=='draft'||r.version!==p.data.version)return c.json({error:'Medicine note changed. Reload and review.'},409);
  const e=await encounter(db,h,r.encounter_id);if(!e||e.doctor_name!==r.doctor_name)return c.json({error:'Consultation doctor changed. Cancel this draft and start again.'},409);
@@ -66,7 +68,7 @@ prescriptionRoutes.post('/:id/issue',async c=>{
 });
 prescriptionRoutes.post('/:id/cancel',async c=>{
  const p=z.object({version,reason:z.string().trim().min(3).max(500)}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
- const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);
+ const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(c.get('identity')?.role==='doctor'&&(await encounter(db,h,r.encounter_id))?.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this medicine note'},403);
  if(r.state==='cancelled'&&r.version===p.data.version+1&&r.cancel_reason===p.data.reason)return c.json({prescription:await detail(db,c.env.DOCUMENTS,h,r),replayed:true});
  const now=new Date().toISOString();
  const done=await db.prepare("UPDATE prescriptions SET state='cancelled',cancel_reason=?,cancelled_at=?,updated_at=?,version=version+1 WHERE hospital_id=? AND id=? AND version=? AND state IN ('draft','issued') AND (state='draft' OR delivery='record_only' OR EXISTS(SELECT 1 FROM pharmacy_orders WHERE hospital_id=prescriptions.hospital_id AND prescription_id=prescriptions.id AND status IN ('sent','received','clarification')))").bind(p.data.reason,now,now,h,r.id,p.data.version).run();

@@ -9,9 +9,11 @@ import { inventoryRoutes } from './server/inventory';
 import { documentRoutes } from './server/documents';
 import { LiveHub, notifyLive } from './server/live';
 import { paymentRoutes, cashfreeWebhook } from './server/payments';
+import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
+import {permits} from './server/permissions';
 export {LiveHub};
 
-type Env={Bindings:{DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string}};
+type Env={Bindings:AuthBindings & {DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
 const app=new Hono<Env>();
 const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
@@ -21,26 +23,33 @@ const regularLimit=bodyLimit({maxSize:2500000,onError:c=>c.json({error:'Request 
 const documentLimit=bodyLimit({maxSize:11000000,onError:c=>c.json({error:'PDF exceeds upload limit'},413)});
 app.use('/api/*',(c,next)=>c.req.method==='POST'&&/^\/api\/documents\/patients\/[^/]+$/.test(c.req.path)?documentLimit(c,next):regularLimit(c,next));
 app.post('/api/cashfree/webhook',cashfreeWebhook);
+app.route('/api/auth',authRoutes);
 app.use('/api/*',async(c,next)=>{
  c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');
- if(c.env.APP_ENV!=='development'||!c.env.AUTH_TOKEN_HASH||!c.env.BOOTSTRAP_HOSPITAL_ID)return c.json({error:'Prototype authentication disabled. Configure individual staff identities.'},503);
- let bearer=c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1];
- if(c.req.path==='/api/live'&&c.req.header('Upgrade')?.toLowerCase()==='websocket'){
-  if(c.req.header('Origin')!==new URL(c.req.url).origin)return c.json({error:'Origin rejected'},403);
-  const p=c.req.header('Sec-WebSocket-Protocol')?.split(',').map(v=>v.trim()).find(v=>v.startsWith('auth.'));
-  try{if(p)bearer=new TextDecoder().decode(Uint8Array.from(atob(p.slice(5).replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0)))}catch{return c.json({error:'Unauthorized'},401)}
+ if(c.env.APP_ENV!=='development')return c.json({error:'Production release disabled'},503);
+ const i=await authenticate(c);if(!i)return c.json({error:'Sign in required'},401);
+ if((c.req.path==='/api/live'||i.role!=='test'&&!['GET','HEAD'].includes(c.req.method))&&!sameOrigin(c))return c.json({error:'Origin rejected'},403);
+ const path=c.req.path,method=c.req.method;
+ let allowed=permits(i.role,method,path);
+ if(allowed&&['reception','pharmacist'].includes(i.role)&&path.startsWith('/api/payments/')){
+  const part=path.split('/'),required=i.role==='reception'?'consultation':'pharmacy';
+  if(part[3]==='invoices'&&part[4]){const r=await c.env.DB.prepare('SELECT kind FROM payment_invoices WHERE hospital_id=? AND id=?').bind(i.hospital_id,part[4]).first<{kind:string}>();allowed=r?.kind===required}
+  else if(part[3]==='invoices'&&method==='POST'){try{allowed=(await c.req.raw.clone().json() as {kind?:string}).kind===required}catch{allowed=false}}
+  else if(['consultation','pharmacy'].includes(part[3]))allowed=part[3]===required;
+  else allowed=part[3]==='settings';
  }
- if(!bearer||!compare(await sha(bearer),c.env.AUTH_TOKEN_HASH))return c.json({error:'Unauthorized'},401);
- const clinic=await c.env.DB.prepare('SELECT id FROM hospitals WHERE id=?').bind(c.env.BOOTSTRAP_HOSPITAL_ID).first<{id:string}>();
- if(!clinic)return c.json({error:'Development hospital not found'},503);
- c.set('hospitalId',clinic.id);await next();
- if(c.req.method!=='GET'&&c.res.status>=200&&c.res.status<300&&/^\/api\/(prescriptions|pharmacy|appointments|consultations|payments)(\/|$)/.test(c.req.path))c.executionCtx.waitUntil(notifyLive(c.env.LIVE,clinic.id));
+ if(i.role!=='test')await audit(c.env.DB,i,allowed?'request':'denied',path,allowed?0:403);
+ if(!allowed)return c.json({error:'Permission denied'},403);
+ c.set('hospitalId',i.hospital_id);c.set('identity',i);await next();
+ if(i.role!=='test')c.executionCtx.waitUntil(audit(c.env.DB,i,'result',path,c.res.status).catch(()=>console.warn('Audit result unavailable')));
+ if(method!=='GET'&&c.res.status>=200&&c.res.status<300&&/^\/api\/(prescriptions|pharmacy|appointments|consultations|payments|staff)(\/|$)/.test(path))c.executionCtx.waitUntil(notifyLive(c.env.LIVE,i.hospital_id));
 });
 app.onError((e,c)=>{console.error('API error',e.name);return c.json({error:e instanceof z.ZodError?'Invalid input': 'Request failed'},400)});
 app.get('/api/live',c=>{
  if(c.req.header('Upgrade')?.toLowerCase()!=='websocket')return c.json({error:'WebSocket required'},426);
- return c.env.LIVE.get(c.env.LIVE.idFromName(c.get('hospitalId'))).fetch('https://internal/connect',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':'clinic-v1'}});
+ return c.env.LIVE.get(c.env.LIVE.idFromName(c.get('hospitalId'))).fetch('https://internal/connect',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':'clinic-v1','X-Session-Id':c.get('identity').session_id||''}});
 });
+app.route('/api/staff',staffRoutes);
 app.route('/api/payments',paymentRoutes);
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
