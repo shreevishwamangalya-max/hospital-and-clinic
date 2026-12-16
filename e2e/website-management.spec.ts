@@ -1,7 +1,9 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
 import {createHash,randomBytes} from 'node:crypto';
 const staff={Authorization:'Bearer e2e-synthetic-only'},pub={Origin:'http://127.0.0.1:8788'};
-const day=()=>new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+// Freeze the fixture date within this test process, including across IST midnight.
+const fixtureDay=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+const day=()=>fixtureDay;
 const code=()=>randomBytes(32).toString('hex'),hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 const manage=(r:APIRequestContext,path:string,data:unknown)=>r.post('/api/public/manage/'+path,{headers:pub,data});
 async function setup(r:APIRequestContext,name:string){
