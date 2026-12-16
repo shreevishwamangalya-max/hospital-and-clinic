@@ -2,9 +2,9 @@ name: Release candidate dry run
 on:
   workflow_dispatch:
   push:
-    branches: [website-part-10-release]
+    branches: [website-part-10-release, website-release-deep-audit]
   pull_request:
-    branches: [website-part-9-hardening]
+    branches: [website-part-9-hardening, website-part-10-release]
 permissions:
   contents: read
 jobs:

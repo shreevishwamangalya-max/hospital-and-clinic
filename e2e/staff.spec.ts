@@ -86,3 +86,55 @@ test('staff browser: role-specific navigation with real session cookie',async({p
  await expect(page.locator('.nav').getByRole('button',{name:/Admin|Doctor|Patients|Appointments/})).toHaveCount(0);
  await page.reload();await expect(page.locator('.nav').getByRole('button',{name:/Pharmacy/})).toBeVisible();await page.getByRole('button',{name:'Sign out'}).click();await expect(page.getByRole('button',{name:'Staff sign in'})).toBeVisible();
 });
+
+test('actual MFA staff handoff: reception registration and PDF, assigned doctor consultation and prescription, pharmacy dispense and cash receipt',async({playwright,request})=>{
+ test.setTimeout(60000);
+ const ctx=()=>playwright.request.newContext({baseURL:origin,extraHTTPHeaders:headers});
+ const admin=await ctx(),reception=await ctx(),doctor=await ctx(),pharm=await ctx();
+ const checked=async(r:Awaited<ReturnType<APIRequestContext['post']>>,status:number)=>{expect(r.status(),await r.text()).toBe(status);return r.json()};
+ const enroll=async(c:APIRequestContext,username:string,invite:string)=>checked(await c.post('/api/auth/enroll',{data:{username,invite,password,secret,code:code(-1)}}),200);
+ try{
+  const boot=await checked(await request.post('/api/staff/invite',{headers:dev,data:{username:'audit-real-admin',display_name:'Synthetic Audit Admin',role:'admin'}}),201);
+  await enroll(admin,'audit-real-admin',boot.invite);
+  const d=await checked(await admin.post('/api/appointments/doctors',{data:{name:'Synthetic Real Role Audit Physician'}}),201);
+  const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  await checked(await admin.put('/api/appointments/doctors/'+d.id+'/schedule',{data:{day,opens_at:'00:00',closes_at:'23:59',slot_minutes:15}}),200);
+  const invite=async(c:APIRequestContext,username:string,role:string,doctor_id:string|null=null)=>{const r=await checked(await admin.post('/api/staff/invite',{data:{username,display_name:'Synthetic Audit '+role,role,doctor_id}}),201);await enroll(c,username,r.invite);return r.id};
+  await invite(reception,'audit-real-reception','reception');
+  const physician=await invite(doctor,'audit-real-doctor','doctor',d.id);
+  await invite(pharm,'audit-real-pharmacy','pharmacist');
+  const p=(await checked(await reception.post('/api/patients',{data:{full_name:'Synthetic Role Handoff Patient'}}),201)).patient;
+  const {PDFDocument,StandardFonts}=await import('pdf-lib');const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica);for(let i=0;i<2;i++){const pg=pdf.addPage([595,842]);pg.drawText('Synthetic historical PDF page '+(i+1),{x:40,y:750,font,size:16})}const bytes=Buffer.from(await pdf.save({useObjectStreams:false}));
+  const root='/api/documents/patients/'+p.id;
+  const doc=(await checked(await reception.post(root,{multipart:{metadata:JSON.stringify({title:'Synthetic previous prescription',kind:'prescription',record_day:'2024-01-01',source_name:'Synthetic fixture',origin:'pdf',page_count:2,reviewed:true}),file:{name:'synthetic.pdf',mimeType:'application/pdf',buffer:bytes}}}),201)).document;
+  expect((await checked(await doctor.get(root),200)).items[0].id).toBe(doc.id);
+  expect(await (await doctor.get(root+'/'+doc.id+'/content')).body()).toEqual(bytes);
+  expect((await pharm.get(root)).status()).toBe(403);
+  const visit=(await checked(await reception.post('/api/appointments',{data:{patient_id:p.id,doctor_id:d.id,kind:'walk_in',request_id:crypto.randomUUID()}}),201)).appointment;
+  expect(visit.status).toBe('waiting');
+  expect((await reception.post('/api/appointments/'+visit.id+'/status',{data:{version:visit.version,status:'in_consultation'}})).status()).toBe(403);
+  const started=(await checked(await doctor.post('/api/appointments/'+visit.id+'/status',{data:{version:visit.version,status:'in_consultation'}}),200)).appointment;
+  const e=(await checked(await doctor.post('/api/consultations',{data:{patient_id:p.id,doctor_name:'Untrusted input name',appointment_id:started.id,request_id:crypto.randomUUID()}}),201)).encounter;
+  expect(e.author_staff_id).toBe(physician);expect(e.doctor_name).toBe('Synthetic Real Role Audit Physician');
+  const ink=[[{points:[{x:.2,y:.2},{x:.5,y:.5}],color:'#173e51',width:2.4}]];
+  await checked(await doctor.put('/api/consultations/'+e.id,{data:{version:1,doctor_name:'Untrusted input name',clinical:{notes:'Synthetic clinician note'},ink}}),200);
+  await checked(await doctor.post('/api/consultations/'+e.id+'/finalize',{data:{version:2,confirmed:true}}),200);
+  const rx=(await checked(await doctor.post('/api/prescriptions',{data:{encounter_id:e.id,request_id:crypto.randomUUID()}}),201)).prescription;
+  await checked(await doctor.put('/api/prescriptions/'+rx.id,{data:{version:1,ink,instructions:'Synthetic prescription only'}}),200);
+  await checked(await doctor.post('/api/prescriptions/'+rx.id+'/issue',{data:{version:2,delivery:'pharmacy',confirmed:true,allergy_version:0}}),200);
+  expect((await checked(await pharm.get('/api/pharmacy/orders/'+rx.id+'/strokes'),200)).ink).toEqual(ink);
+  expect((await pharm.get('/api/consultations/'+e.id)).status()).toBe(403);
+  await checked(await pharm.post('/api/pharmacy/orders/'+rx.id+'/status',{data:{version:1,status:'received'}}),200);
+  await checked(await pharm.post('/api/pharmacy/orders/'+rx.id+'/status',{data:{version:2,status:'preparing',reviewed:true}}),200);
+  const med=(await checked(await pharm.post('/api/pharmacy/medicines',{data:{name:'Synthetic Role Audit Medicine',unit:'tablet'}}),201)).id;
+  const supplier=(await checked(await pharm.post('/api/pharmacy/suppliers',{data:{name:'Synthetic Role Audit Supplier'}}),201)).id;
+  await checked(await pharm.post('/api/pharmacy/purchases',{data:{medicine_id:med,supplier_id:supplier,batch_no:'ROLE-AUDIT',expiry_day:'2035-01-01',quantity:3,cost_paise:100,price_paise:200,invoice_ref:'SYN-AUDIT',request_id:crypto.randomUUID()}}),201);
+  const items=[{medicine_id:med,quantity:1}],preview=await checked(await pharm.post('/api/pharmacy/dispense/preview',{data:{items}}),200);
+  const sale=(await checked(await pharm.post('/api/pharmacy/orders/'+rx.id+'/dispense',{data:{version:3,request_id:crypto.randomUUID(),confirmed:true,items,complete:true,remaining_reason:'',expected_total_paise:preview.total_paise,expected_allocations:preview.allocations.map(({batch_id,quantity,price_paise}:any)=>({batch_id,quantity,price_paise}))}}),201)).sale;
+  expect(sale.total_paise).toBe(200);await checked(await pharm.post('/api/pharmacy/sales/'+sale.id+'/cash',{data:{confirmed:true}}),200);
+  expect((await checked(await pharm.get('/api/pharmacy/batches?medicine_id='+med),200)).items[0].quantity).toBe(2);
+  const done=(await checked(await reception.get('/api/appointments?'+new URLSearchParams({doctor_id:d.id,day})),200)).items.find((v:any)=>v.id===visit.id);expect(done.status).toBe('consultation_done');
+  await checked(await reception.post('/api/appointments/'+visit.id+'/status',{data:{version:done.version,status:'completed'}}),200);
+  const audit=(await checked(await admin.get('/api/staff/audit'),200)).items;expect(audit.some((x:any)=>x.actor_id===physician&&x.route==='/api/consultations')).toBe(true);
+ }finally{await Promise.all([admin.dispose(),reception.dispose(),doctor.dispose(),pharm.dispose()])}
+});
