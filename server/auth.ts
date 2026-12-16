@@ -36,7 +36,7 @@ export async function authenticate<E extends Env>(c:Context<E>):Promise<Identity
  if(!allowed(c.env))return null;const u=new URL(c.req.url);if(u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))return null;
  const raw=cookieValue(c);
  if(raw&&/^[a-f0-9]{64}$/.test(raw)&&mfaReady(c.env)){
- const hash=await sha(raw),t=now();const i=await c.env.DB.prepare("SELECT a.id,a.hospital_id,a.username,a.display_name,a.role,a.doctor_id,d.name AS doctor_name,s.id AS session_id FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id AND a.hospital_id=s.hospital_id LEFT JOIN doctors d ON d.id=a.doctor_id AND d.hospital_id=a.hospital_id WHERE s.id=? AND s.revoked=0 AND s.expires>? AND s.last_seen>? AND a.state='active' AND (a.role<>'doctor' OR d.active=1)").bind(hash,t,t-1800).first<Identity>();if(i){await c.env.DB.prepare('UPDATE staff_sessions SET last_seen=? WHERE id=? AND revoked=0 AND last_seen<?').bind(t,hash,t-60).run();return i}
+ const hash=await sha(raw),t=now();const i=await c.env.DB.prepare("SELECT a.id,a.hospital_id,a.username,a.display_name,a.role,a.doctor_id,d.name AS doctor_name,s.id AS session_id FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id AND a.hospital_id=s.hospital_id LEFT JOIN doctors d ON d.id=a.doctor_id AND d.hospital_id=a.hospital_id WHERE s.id=? AND s.revoked=0 AND s.expires>? AND s.last_seen>? AND a.state='active' AND (a.role<>'doctor' OR d.active=1)").bind(hash,t,t-1800).first<Identity>();if(i)return i;
  return null;
  }
  if(!syntheticEnabled(c.env))return null;
@@ -67,6 +67,10 @@ authRoutes.post('/login',async c=>{
  if(!a||a.state!=='active'||!a.password_hash||!a.totp_cipher||!compare(hash,a.password_hash))return c.json({error:'Invalid credentials'},401);
  const step=await validStep(await decrypt(c.env,a.totp_cipher,a.id),v.code,a.totp_step);if(step===null)return c.json({error:'Invalid or already used authenticator code'},401);
  const r=await c.env.DB.prepare("UPDATE staff_accounts SET totp_step=? WHERE id=? AND state='active' AND version=? AND totp_step<?").bind(step,a.id,a.version,step).run();if(!r.meta.changes)return c.json({error:'Code already used or account changed'},401);return session(c,a);
+});
+authRoutes.post('/activity',async c=>{
+ if(!sameOrigin(c))return c.json({error:'Origin rejected'},403);const i=await authenticate(c);if(!i?.session_id)return c.json({error:'Sign in required'},401);
+ const t=now();await c.env.DB.prepare('UPDATE staff_sessions SET last_seen=? WHERE id=? AND revoked=0 AND expires>? AND last_seen>? AND last_seen<?').bind(t,i.session_id,t,t-1800,t-60).run();return c.json({ok:true});
 });
 authRoutes.post('/logout',async c=>{if(!sameOrigin(c))return c.json({error:'Origin rejected'},403);const i=await authenticate(c);if(i?.session_id){await c.env.DB.prepare('UPDATE staff_sessions SET revoked=1 WHERE id=?').bind(i.session_id).run();await audit(c.env.DB,i,'logout','/api/auth/logout',200)}secureCookie(c,'',0);return c.json({ok:true})});
 staffRoutes.get('/',async c=>c.json({items:(await c.env.DB.prepare('SELECT id,username,display_name,role,doctor_id,state,version,created_at FROM staff_accounts WHERE hospital_id=? ORDER BY username LIMIT 501').bind(c.get('hospitalId')).all()).results}));

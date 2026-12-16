@@ -17,7 +17,7 @@ export function permits(role:Role,method:string,path:string){
  if(/^\/api\/pharmacy(?:\/|$)/.test(path))return role==='pharmacist'||role==='admin'&&read&&(/^\/api\/pharmacy\/(reports|medicines|batches|suppliers)$/.test(path));
  if(/^\/api\/payments(?:\/|$)/.test(path)){
   if(role==='doctor')return false;
-  if(/^\/api\/payments\/(tariffs|reconciliation|daily|refunds)(?:\/|$)/.test(path)||/\/refunds$/.test(path))return role==='admin';
+  if(/^\/api\/payments\/(tariffs|reconciliation|daily|refunds|paid-invoices)(?:\/|$)/.test(path)||/\/refunds$/.test(path))return role==='admin';
   return ['admin','reception','pharmacist'].includes(role);
  }
  return false;
