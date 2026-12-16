@@ -16,3 +16,6 @@ See [Staff setup](docs/STAFF.md), [Security](docs/SECURITY.md), [Roadmap](docs/R
 
 ## Unified website migration
 See [ten-part integration plan](docs/WEBSITE-MERGE-10-PARTS.md). The staff workspace also has an explicit `/staff` entry. Imported website source content is staged, not deployed. No patient portal or patient login is planned.
+
+### Public website preview (Part 2)
+Run the normal build. Root and original public paths serve prerendered website pages; staff use `/staff`. See [Part 2](docs/WEBSITE-PART-2.md). Online booking is not enabled yet.

@@ -58,7 +58,7 @@ test('staff security: invite MFA, role restrictions, clinician authorship, revok
 });
 test('staff browser: role-specific navigation with real session cookie',async({page,request})=>{
  const r=await request.post('/api/staff/invite',{headers:dev,data:{username:'synthetic-browser-pharm',display_name:'Synthetic Browser Pharmacist',role:'pharmacist'}});expect(r.status()).toBe(201);const inv=(await r.json()).invite;
- await page.goto('/');await page.getByRole('button',{name:'Accept invitation'}).click();await page.getByLabel('Staff username').fill('synthetic-browser-pharm');await page.getByLabel('One-time invitation code').fill(inv);await page.getByLabel('Password',{exact:true}).fill(password);
+ await page.goto('/staff');await page.getByRole('button',{name:'Accept invitation'}).click();await page.getByLabel('Staff username').fill('synthetic-browser-pharm');await page.getByLabel('One-time invitation code').fill(inv);await page.getByLabel('Password',{exact:true}).fill(password);
  const key=await page.locator('.invite-code').textContent();let v=0,n=0;const b:number[]=[];for(const ch of key!){v=(v<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);n+=5;if(n>=8){n-=8;b.push((v>>>n)&255)}}const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));const mac=createHmac('sha1',Buffer.from(b)).update(counter).digest();
  await page.getByLabel('Authenticator code').fill(String((mac.readUInt32BE(mac[19]&15)&0x7fffffff)%1000000).padStart(6,'0'));await page.getByRole('button',{name:'Activate staff account'}).click();await expect(page.locator('.nav').getByRole('button',{name:/Pharmacy/})).toBeVisible({timeout:15000});
  await expect(page.locator('.nav').getByRole('button',{name:/Admin|Doctor|Patients|Appointments/})).toHaveCount(0);

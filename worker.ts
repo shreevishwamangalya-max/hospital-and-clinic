@@ -59,15 +59,32 @@ app.route('/api/prescriptions', prescriptionRoutes);
 app.route('/api/pharmacy/orders', orderRoutes);
 app.route('/api/pharmacy', inventoryRoutes);
 app.route('/api/documents', documentRoutes);
-// Transitional staff entry; root stays unchanged until public website is ported.
+// Public site is generated into non-canonical asset paths; serve only through this router.
+const pageHeaders=(response:Response,status=response.status)=>{
+ const headers=new Headers(response.headers);headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','strict-origin-when-cross-origin');headers.set('X-Frame-Options','DENY');
+ headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+ return new Response(response.body,{status,headers});
+};
 app.get('/staff',async c=>{
- const upstream=await c.env.ASSETS.fetch(new Request(new URL('/',c.req.url),{method:'GET'}));
- const headers=new Headers(upstream.headers);
- headers.set('Cache-Control','private, no-store');
- headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
- headers.set('X-Content-Type-Options','nosniff');
+ const upstream=await c.env.ASSETS.fetch(new Request(new URL('/index.html',c.req.url),{method:'GET'}));
+ const headers=new Headers(upstream.headers);headers.set('Cache-Control','private, no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');
  return new Response(upstream.body,{status:upstream.status,headers});
 });
 app.get('/staff/',c=>c.redirect('/staff',308));
+app.get('/index.html',c=>c.redirect('/staff',308));
+app.get('/admin',c=>c.redirect('/staff',308));
+app.get('/admin/*',c=>c.redirect('/staff',308));
 app.get('/robots.txt',c=>new Response('User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}}));
+app.get('*',async c=>{
+ const path=c.req.path;
+ if(/^\/(?:assets|pdf-assets|site-media)\//.test(path)||path==='/site.css'||path==='/site.js')return c.env.ASSETS.fetch(c.req.raw);
+ if(path.length>1&&path.endsWith('/'))return c.redirect(path.slice(0,-1),308);
+ const safe=/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(path);
+ if(safe&&!path.startsWith('/api/')&&!path.startsWith('/staff/')&&!path.startsWith('/site-pages/')){
+  const key=path==='/'?'home':path.slice(1);const result=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/'+key+'.html',c.req.url),{method:'GET'}));
+  if(result.status===200)return pageHeaders(result);
+ }
+ const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
+ return pageHeaders(missing,404);
+});
 export default app;

@@ -41,7 +41,7 @@ test('API: auth, registration, booking, patient history, R2 ink round trip, stat
  const medicines=await (await request.get('/api/pharmacy/medicines',{headers})).json();expect(medicines.items.some((x:any)=>x.name==='Synthetic inventory item'&&x.quantity===0)).toBeTruthy();
 });
 test('browser: synthetic patient registration, search, consultation, handwritten send, pharmacy retrieval',async({page})=>{
- await page.goto('/');
+ await page.goto('/staff');
  await page.getByLabel('Development access token').fill(token);
  await page.getByRole('button',{name:'Open workspace'}).click();
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();

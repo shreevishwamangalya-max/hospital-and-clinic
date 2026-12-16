@@ -8,8 +8,9 @@
     "test": "node --test tests/*.test.mjs",
     "dev:worker": "npm run build && wrangler dev",
     "test:e2e": "playwright test",
-    "prebuild": "node scripts/pdf-assets.mjs",
-    "predev": "node scripts/pdf-assets.mjs"
+    "prebuild": "node scripts/pdf-assets.mjs && node scripts/build-website.mjs",
+    "predev": "node scripts/pdf-assets.mjs && node scripts/build-website.mjs",
+    "build:website": "node scripts/build-website.mjs"
   },
   "dependencies": {
     "hono": "^4.7.5",
@@ -29,7 +30,8 @@
     "vite": "^6.2.0",
     "wrangler": "^4.4.0",
     "@playwright/test": "^1.51.1",
-    "@types/qrcode": "1.5.5"
+    "@types/qrcode": "1.5.5",
+    "sharp": "0.34.5"
   },
   "overrides": {
     "rollup": "4.44.2"

@@ -51,7 +51,7 @@ test('appointments API: schedules, conflict prevention, retry, reschedule, cance
 });
 test('reception browser: set hours, book patient, add walk-in and cancel visit',async({page,request})=>{
  const p=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Appointment Browser Patient'}});expect(p.status()).toBe(201);const patient=(await p.json()).patient;
- await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Appointments/}).click();
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Appointments/}).click();
  await page.getByRole('button',{name:'Doctor hours'}).click();await page.getByText('Add a doctor',{exact:true}).click();await page.getByLabel('Doctor name').fill('Synthetic Browser Schedule Doctor');await page.getByRole('button',{name:'Add doctor',exact:true}).click();
  await expect(page.getByLabel('Schedule doctor')).not.toHaveValue('');await page.getByLabel('Schedule date').fill(future);await page.getByLabel('Opening time').fill('10:00');await page.getByLabel('Closing time').fill('11:00');await page.getByRole('button',{name:'Save working hours'}).click();await expect(page.getByText('Working hours saved')).toBeVisible();
  await page.getByRole('button',{name:'Book appointment'}).click();await page.getByLabel('Appointment patient').fill(patient.mrn);await page.locator('.appointment-booking .record').filter({hasText:patient.full_name}).click();

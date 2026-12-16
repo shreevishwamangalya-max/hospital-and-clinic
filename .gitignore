@@ -7,3 +7,7 @@ node_modules
 dist
 
 public/pdf-assets/
+
+public/site-pages/
+public/site-media/
+website/media-local/

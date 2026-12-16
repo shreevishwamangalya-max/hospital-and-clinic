@@ -35,7 +35,7 @@ test('consultation API: draft retries, R2 handwriting, optimistic versioning, al
 });
 test('doctor browser: save handwritten draft, reload and recover, review and finalize, correction',async({page,request})=>{
  const created=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Notebook Browser Patient'}});expect(created.status()).toBe(201);const p=(await created.json()).patient;
- await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
  const openPatient=async()=>{await page.locator('.nav').getByRole('button',{name:/Doctor/}).click();await page.getByLabel('Find patient').fill(p.mrn);await page.locator('.patient-picker .record').filter({hasText:p.full_name}).click()};
  await openPatient();await page.getByLabel('Doctor',{exact:true}).fill(doctor);await page.getByRole('button',{name:'Start consultation'}).click();
  await page.getByLabel('Reason for visit').fill('Synthetic notebook visit');await page.getByLabel('Consultation notes (optional typing)').fill('Notebook autosave sample');
@@ -50,7 +50,7 @@ test('doctor browser: save handwritten draft, reload and recover, review and fin
 
 test('doctor browser: failed autosave preserves input, blocks navigation and allows retry',async({page,request})=>{
  const created=await request.post('/api/patients',{headers,data:{full_name:'Synthetic Failed Save Patient'}});expect(created.status()).toBe(201);const p=(await created.json()).patient;
- await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Doctor/}).click();
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Doctor/}).click();
  await page.getByLabel('Find patient').fill(p.mrn);await page.locator('.patient-picker .record').filter({hasText:p.full_name}).click();await page.getByLabel('Doctor',{exact:true}).fill(doctor);await page.getByRole('button',{name:'Start consultation'}).click();
  await page.route('**/api/consultations/*',async route=>{if(route.request().method()==='PUT')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic network interruption'})});else await route.continue()});
  await page.getByLabel('Consultation notes (optional typing)').fill('Keep this unsaved synthetic note');await expect(page.getByText('Save failed — retry',{exact:true})).toBeVisible({timeout:10000});

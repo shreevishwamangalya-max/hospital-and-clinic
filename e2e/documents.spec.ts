@@ -48,7 +48,7 @@ test('PDF concurrent upload: one record and one duplicate',async({request})=>{
 });
 test('browser: receptionist uploads PDF, reviews both pages, doctor opens original',async({page,request})=>{
  const p=await patient(request,'Synthetic PDF Browser Patient'),bytes=await fixture('Synthetic browser record');
- await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();await page.getByLabel('Search patients').fill(p.mrn);await page.getByRole('button',{name:'Historical records for '+p.full_name}).click();
  await page.getByRole('button',{name:'Add historical PDF'}).click();await page.getByLabel('Document title').fill('Synthetic browser PDF');await page.getByLabel('Original record date (optional)').fill('2025-02-01');
  await page.getByLabel('Choose PDF').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:bytes});await page.getByRole('button',{name:'Prepare PDF preview'}).click();
@@ -60,7 +60,7 @@ test('browser: receptionist uploads PDF, reviews both pages, doctor opens origin
  const list=await (await request.get('/api/documents/patients/'+p.id,{headers})).json();const saved=await request.get('/api/documents/patients/'+p.id+'/'+list.items[0].id+'/content',{headers});expect(await saved.body()).toEqual(bytes);
 });
 test('browser: create PDF from paper scan image without external service',async({page,request})=>{
- const p=await patient(request,'Synthetic Scan Browser Patient');await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
+ const p=await patient(request,'Synthetic Scan Browser Patient');await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
  const image=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1000;c.height=1400;const ctx=c.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='40px sans-serif';ctx.fillText('Synthetic paper scan',40,80);return c.toDataURL('image/png').split(',')[1]});
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();await page.getByLabel('Search patients').fill(p.mrn);await page.getByRole('button',{name:'Historical records for '+p.full_name}).click();await page.getByRole('button',{name:'Add historical PDF'}).click();await page.getByRole('button',{name:'Create from scan images'}).click();
  await page.getByLabel('Document title').fill('Synthetic paper scan');await page.getByLabel('Choose JPEG or PNG pages').setInputFiles({name:'scan.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});await page.getByRole('button',{name:'Prepare PDF preview'}).click();await expect(page.getByText('1 of 1 pages viewed.')).toBeVisible({timeout:20000});await page.getByLabel('I checked every page against the source and confirmed the correct patient.').check();await page.getByRole('button',{name:'Save historical PDF'}).click();await expect(page.getByText(/Historical PDF saved/)).toBeVisible();
@@ -76,7 +76,7 @@ test('PDF upload larger than the normal JSON API limit',async({request})=>{
 });
 
 test('browser: optional new paper scan compression saves bytes and requires review',async({page,request})=>{
- const p=await patient(request,'Synthetic Optimized Scan Patient');await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
+ const p=await patient(request,'Synthetic Optimized Scan Patient');await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();
  const image=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=900;c.height=1200;const ctx=c.getContext('2d')!;const d=ctx.createImageData(c.width,c.height);let seed=12345;for(let i=0;i<d.data.length;i+=4){seed=(Math.imul(seed,1664525)+1013904223)>>>0;d.data[i]=seed>>>24;d.data[i+1]=seed>>>16&255;d.data[i+2]=seed>>>8&255;d.data[i+3]=255}ctx.putImageData(d,0,0);ctx.fillStyle='white';ctx.fillRect(20,20,800,100);ctx.fillStyle='black';ctx.font='38px sans-serif';ctx.fillText('Synthetic scan — not clinical data',40,80);return c.toDataURL('image/png').split(',')[1]});
  const source=Buffer.from(image,'base64');
  await page.locator('.nav').getByRole('button',{name:/Patients/}).click();await page.getByLabel('Search patients').fill(p.mrn);await page.getByRole('button',{name:'Historical records for '+p.full_name}).click();await page.getByRole('button',{name:'Add historical PDF'}).click();await page.getByRole('button',{name:'Create from scan images'}).click();

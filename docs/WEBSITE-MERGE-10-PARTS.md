@@ -23,3 +23,6 @@ Public pages and static content: root URLs. Staff workspace: /staff (existing cl
 
 ## Part 1 decisions
 Import verified fallback content into website/source without executing it or publishing a new site. It is a migration staging snapshot, not runtime. Original site templates, images, legal copy and dynamic database records are not yet migrated. Old site remains unchanged. Add explicit staff route and preview crawler exclusion, maintain root during migration to preserve current regression tests. Target repository is public: make it private before any sensitive source, exports, configuration or credentials are imported. This plan deliberately excludes patient-login/medical-record features.
+
+## Part 2 implementation
+Public site prerendered at build, root now public, staff moved to /staff and clinic regression tests updated. See WEBSITE-PART-2.md for asset transfer limitations, preview booking and content review gates.

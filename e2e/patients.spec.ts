@@ -32,7 +32,7 @@ test('patient registry: complete demographics, search, duplicate review, retry, 
  const p1=await search('Synthetic Pagination',1,2),p2=await search('Synthetic Pagination',2,2);expect(p1.has_more).toBe(true);expect(p1.items).toHaveLength(2);expect(p2.items).toHaveLength(1);expect(p2.has_more).toBe(false);expect(p1.items.some((p:any)=>p.id===p2.items[0].id)).toBe(false);
 });
 test('reception browser: new patient, edit and duplicate warning',async({page})=>{
- await page.goto('/');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Patients/}).click();
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Patients/}).click();
  await page.getByRole('button',{name:'New patient'}).click();await page.getByLabel('Full name (required)').fill('Synthetic Reception Patient');await page.getByLabel('Mobile number').fill('0000000055');await page.getByLabel('Age in years (if DOB unknown)').fill('42');await page.getByLabel('Address (optional)').fill('Synthetic address');await page.getByRole('button',{name:'Register patient'}).click();
  await expect(page.getByText('Patient saved: Synthetic Reception Patient')).toBeVisible();
  await page.getByRole('button',{name:'Edit Synthetic Reception Patient'}).click();await page.getByLabel('Full name (required)').fill('Synthetic Reception Patient Edited');await page.getByRole('button',{name:'Save changes'}).click();await expect(page.getByText('Patient saved: Synthetic Reception Patient Edited')).toBeVisible();
