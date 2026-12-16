@@ -17,6 +17,9 @@ jobs:
       - run: python3 tests/schema_test.py
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm run test:e2e -- e2e/website-payments.spec.ts
+        env:
+          WEBSITE_PAYMENT_TEST: '1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

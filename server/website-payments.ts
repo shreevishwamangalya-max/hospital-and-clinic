@@ -18,10 +18,10 @@ export async function expireHolds(db:D1Database,h?:string){
  const where=h?' AND hospital_id=?':'',q=db.prepare("UPDATE website_checkouts SET state='expired',checkout_url=NULL,updated_at=CURRENT_TIMESTAMP WHERE state='pending' AND expires_at<=?"+where);
  await (h?q.bind(now(),h):q.bind(now())).run();
 }
-export async function quote(db:D1Database,h:string,doctor:string,service:string,coupon:string,customerKey?:string):Promise<Quote>{
+export async function quote(db:D1Database,h:string,doctor:string,service:string,coupon:string,customerKey?:string,skipAutomatic=false):Promise<Quote>{
  const tariff=await db.prepare('SELECT t.amount_paise FROM consultation_tariffs t JOIN doctors d ON d.id=t.doctor_id AND d.hospital_id=t.hospital_id WHERE t.hospital_id=? AND t.doctor_id=? AND d.active=1 AND d.public_bookable=1').bind(h,doctor).first<{amount_paise:number}>();
  if(!tariff||tariff.amount_paise<100)throw Error('Online consultation fee is not configured. Contact reception.');
- const base=tariff.amount_paise;
+ const base=tariff.amount_paise;if(skipAutomatic&&!coupon)return {base_paise:base,discount_paise:0,amount_paise:base,offer_id:null,offer_label:null,offer_code:null};
  const rows=(await db.prepare("SELECT o.id,o.code,o.label,o.kind,o.value,o.automatic FROM website_offers o WHERE o.hospital_id=? AND o.enabled=1 AND o.starts_at<=? AND o.ends_at>? AND (o.service_slug IS NULL OR o.service_slug=?) AND ((?<>'' AND o.code=?) OR (?='' AND o.automatic=1)) AND (SELECT count(*) FROM website_checkouts x WHERE x.offer_id=o.id AND x.state IN ('pending','paid'))<o.max_uses AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM website_checkouts x WHERE x.offer_id=o.id AND x.customer_key=? AND x.state IN ('pending','paid'))) LIMIT 501").bind(h,now(),now(),service,coupon,coupon,coupon,customerKey??null,customerKey??null).all<Offer>()).results;
  const candidates=rows.map(o=>({o,discount:Math.min(base-100,o.kind==='fixed'?o.value:Math.floor(base*o.value/100))})).filter(x=>x.discount>0).sort((a,b)=>b.discount-a.discount||a.o.code.localeCompare(b.o.code));
  const best=candidates[0];if(coupon&&!best)throw Error('Coupon is unavailable for this booking.');
@@ -70,8 +70,8 @@ export async function refreshWebsiteCheckout(e:Bindings,x:Checkout){
 }
 export async function sweepWebsiteCheckouts(e:Bindings){
  await expireHolds(e.DB);if(!configured(e))return;
- const rows=(await e.DB.prepare("SELECT id FROM website_checkouts WHERE state='pending' AND next_check_at<=? ORDER BY expires_at LIMIT 20").bind(Date.now()).all<{id:string}>()).results;
- for(const row of rows){const x=await lookup(e.DB,row.id);if(x)await refreshWebsiteCheckout(e,x)}
+ const rows=(await e.DB.prepare("SELECT id FROM website_checkouts WHERE state='pending' AND next_check_at<=? ORDER BY expires_at LIMIT 10").bind(Date.now()).all<{id:string}>()).results;
+ await Promise.allSettled(rows.map(row=>verifyWebsiteLink(e,row.id)));
 }
 const offerSchema=z.object({code:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,32}$/),label:z.string().trim().min(3).max(100),kind:z.enum(['fixed','percent']),value:z.number().int().min(1).max(100000000),service_slug:z.string().regex(/^[a-z0-9-]{1,80}$/).nullable(),starts_at:z.string().datetime(),ends_at:z.string().datetime(),max_uses:z.number().int().min(1).max(100000),automatic:z.boolean()}).strict().refine(x=>x.ends_at>x.starts_at&& (x.kind!=='percent'||x.value<=100));
 websitePaymentAdmin.get('/offers',async c=>{const h=c.get('hospitalId');await expireHolds(c.env.DB,h);return c.json({items:(await c.env.DB.prepare("SELECT o.*,(SELECT count(*) FROM website_checkouts x WHERE x.offer_id=o.id AND x.state='paid') AS redeemed,(SELECT count(*) FROM website_checkouts x WHERE x.offer_id=o.id AND x.state='pending') AS reserved FROM website_offers o WHERE o.hospital_id=? ORDER BY o.created_at DESC LIMIT 500").bind(h).all()).results})});
