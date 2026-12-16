@@ -11,7 +11,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
         id: build
@@ -20,7 +21,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         id: browser
       - run: npm run test:e2e
-      - run: npm run test:e2e -- e2e/website-payments.spec.ts
+      - run: npm run test:e2e -- e2e/website-payments.spec.ts e2e/release-journey.spec.ts
         if: always() && steps.build.outcome == 'success' && steps.browser.outcome == 'success'
         env:
           WEBSITE_PAYMENT_TEST: '1'

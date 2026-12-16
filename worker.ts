@@ -96,6 +96,7 @@ const pageHeaders=(response:Response,status=response.status)=>{
  headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
  return new Response(response.body,{status,headers});
 };
+app.get('/healthz',c=>c.json({status:'ok'},{headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}}));
 app.get('/staff',async c=>{
  const upstream=await c.env.ASSETS.fetch(new Request(new URL('/index.html',c.req.url),{method:'GET'}));
  const headers=new Headers(upstream.headers);headers.set('Cache-Control','private, no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');
@@ -127,4 +128,4 @@ app.get('*',async c=>{
  const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
  return pageHeaders(missing,404);
 });
-export default {fetch:app.fetch,scheduled(_event:ScheduledController,env:Env['Bindings'],ctx:ExecutionContext){if(scheduledAllowed(env))ctx.waitUntil((async()=>{try{await sweepWebsiteCheckouts(env)}finally{try{await sweepNotifications(env)}finally{await purgeTransientSecurityData(env.DB)}}})());}};
+export default {async fetch(request:Request,env:Env['Bindings'],ctx:ExecutionContext){const response=await app.fetch(request,env,ctx);if(response.status===101)return response;const headers=new Headers(response.headers);headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','geolocation=(), microphone=(), camera=(self), payment=()');if(new URL(request.url).protocol==='https:')headers.set('Strict-Transport-Security','max-age=31536000');return new Response(response.body,{status:response.status,statusText:response.statusText,headers})},scheduled(_event:ScheduledController,env:Env['Bindings'],ctx:ExecutionContext){if(scheduledAllowed(env))ctx.waitUntil((async()=>{try{await sweepWebsiteCheckouts(env)}finally{try{await sweepNotifications(env)}finally{await purgeTransientSecurityData(env.DB)}}})());}};

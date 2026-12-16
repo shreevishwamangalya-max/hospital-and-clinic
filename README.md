@@ -39,3 +39,6 @@ See [SEO, accessibility and performance](docs/WEBSITE-PART-8.md). Candidate site
 
 ### Part 9 — migration and release hardening
 See [Reviewed migration, backup and recovery](docs/WEBSITE-PART-9.md). Offline staging only; production remains blocked.
+
+### Part 10 — final release candidate
+See [Acceptance and controlled deployment](docs/WEBSITE-PART-10.md). Synthetic integrated tests, separate Cloudflare dry-run configurations and explicit independent release gates. Clinical production remains blocked.

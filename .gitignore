@@ -11,3 +11,12 @@ public/pdf-assets/
 public/site-pages/
 public/site-media/
 website/media-local/
+
+# Private release configs, exported clinic data and backup material
+wrangler.release.*.json
+*.clinic
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+release-review.private.json

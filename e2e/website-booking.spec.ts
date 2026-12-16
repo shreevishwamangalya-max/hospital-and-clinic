@@ -1,6 +1,8 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
 const staff={Authorization:'Bearer e2e-synthetic-only'},publicHeaders={Origin:'http://127.0.0.1:8788'};
-const day=()=>new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+// Freeze the fixture date within this test process, including across IST midnight.
+const fixtureDay=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+const day=()=>fixtureDay;
 async function doctor(request:APIRequestContext,name:string){
  const d=await request.post('/api/appointments/doctors',{headers:staff,data:{name}});expect(d.status()).toBe(201);const id=(await d.json()).id as string;
  expect((await request.put('/api/appointments/doctors/'+id+'/schedule',{headers:staff,data:{day:day(),opens_at:'09:00',closes_at:'12:00',slot_minutes:30}})).status()).toBe(200);

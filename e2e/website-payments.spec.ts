@@ -2,7 +2,9 @@ import {test,expect,type APIRequestContext} from '@playwright/test';
 import {createHmac} from 'node:crypto';
 test.skip(process.env.WEBSITE_PAYMENT_TEST!=='1','Run dedicated sandbox mock checkout suite');
 const staff={Authorization:'Bearer e2e-synthetic-only'},pub={Origin:'http://127.0.0.1:8788'};
-const day=()=>new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+// Freeze the fixture date within this test process, including across IST midnight.
+const fixtureDay=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+const day=()=>fixtureDay;
 async function setup(request:APIRequestContext){
  const d=await request.post('/api/appointments/doctors',{headers:staff,data:{name:'Synthetic Paid Website Doctor'}});expect(d.status()).toBe(201);const doctor=(await d.json()).id;
  expect((await request.put('/api/appointments/doctors/'+doctor+'/schedule',{headers:staff,data:{day:day(),opens_at:'09:00',closes_at:'12:00',slot_minutes:30}})).status()).toBe(200);
