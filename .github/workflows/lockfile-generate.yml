@@ -1,0 +1,23 @@
+name: Resolve release lockfile
+on:
+  push:
+    branches: [release-lockfile-fixture]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Export public npm dependency lockfile as bounded chunks
+        run: |
+          node --input-type=module -e "import fs from 'node:fs';import crypto from 'node:crypto';const raw=fs.readFileSync('package-lock.json');const s=raw.toString('base64');console.log('LOCK_META:'+raw.length+':'+crypto.createHash('sha256').update(raw).digest('hex')+':'+Math.ceil(s.length/2048));for(let i=0;i<s.length;i+=2048)console.log('LOCK_CHUNK:'+String(i/2048).padStart(5,'0')+':'+s.slice(i,i+2048))"
+      - name: Report dependency advisory counts only
+        run: |
+          npm audit --json > /tmp/audit.json || true
+          node -e "const r=require('/tmp/audit.json');console.log('AUDIT_COUNTS:'+JSON.stringify(r.metadata?.vulnerabilities??{}));console.log('AUDIT_PACKAGES:'+JSON.stringify(Object.entries(r.vulnerabilities??{}).map(([k,v])=>({package:k,severity:v.severity,fix:v.fixAvailable}))))"
