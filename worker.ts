@@ -22,6 +22,7 @@ const compare=(a:string,b:string)=>{let difference=a.length^b.length;for(let i=0
 const regularLimit=bodyLimit({maxSize:2500000,onError:c=>c.json({error:'Request too large'},413)});
 const documentLimit=bodyLimit({maxSize:11000000,onError:c=>c.json({error:'PDF exceeds upload limit'},413)});
 app.use('/api/*',(c,next)=>c.req.method==='POST'&&/^\/api\/documents\/patients\/[^/]+$/.test(c.req.path)?documentLimit(c,next):regularLimit(c,next));
+app.use('/api/*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next()});
 app.post('/api/cashfree/webhook',cashfreeWebhook);
 app.route('/api/auth',authRoutes);
 app.use('/api/*',async(c,next)=>{

@@ -1,0 +1,63 @@
+import {test,expect,type APIRequestContext} from '@playwright/test';
+import {createHmac} from 'node:crypto';
+const origin='http://127.0.0.1:8788';
+const headers={Origin:origin};
+const dev={Authorization:'Bearer e2e-synthetic-only'};
+const secret='JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',password='Synthetic-Only-Password-42';
+function code(offset=0){let v=0,n=0;const b:number[]=[];for(const ch of secret){v=(v<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);n+=5;if(n>=8){n-=8;b.push((v>>>n)&255)}}const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)+offset));const mac=createHmac('sha1',Buffer.from(b)).update(counter).digest();return String((mac.readUInt32BE(mac[19]&15)&0x7fffffff)%1000000).padStart(6,'0')}
+test('staff security: invite MFA, role restrictions, clinician authorship, revoke and audit',async({playwright,request})=>{
+ const ctx=()=>playwright.request.newContext({baseURL:origin,extraHTTPHeaders:headers});
+ const admin=await ctx(),reception=await ctx(),doctor=await ctx(),pharm=await ctx(),other=await ctx();
+ try{
+ const enroll=(c:APIRequestContext,username:string,invite:string)=>c.post('/api/auth/enroll',{data:{username,invite,password,secret,code:code(-1)}});
+ const activated=await enroll(admin,'synthetic-admin','a'.repeat(64));expect(activated.status()).toBe(200);expect(activated.headers()['set-cookie']).toContain('HttpOnly');expect(activated.headers()['set-cookie']).toContain('SameSite=Strict');expect((await activated.json()).identity.role).toBe('admin');
+ expect((await enroll(other,'synthetic-admin','a'.repeat(64))).status()).toBe(401);
+ expect((await admin.get('/api/consultations/patients/22222222-2222-4222-8222-222222222222')).status()).toBe(403);
+ const invite=async(username:string,role:string,doctor_id:string|null=null)=>{const r=await admin.post('/api/staff/invite',{data:{username,display_name:'Synthetic '+role,role,doctor_id}});expect(r.status()).toBe(201);return await r.json()};
+ const r=await invite('synthetic-reception','reception'),d=await invite('synthetic-doctor','doctor','fixture-doctor'),p=await invite('synthetic-pharmacy','pharmacist');
+ expect((await enroll(reception,'synthetic-reception',r.invite)).status()).toBe(200);
+ expect((await enroll(doctor,'synthetic-doctor',d.invite)).status()).toBe(200);
+ expect((await enroll(pharm,'synthetic-pharmacy',p.invite)).status()).toBe(200);
+ expect((await reception.get('/api/patients')).status()).toBe(200);
+ expect((await reception.get('/api/staff')).status()).toBe(403);
+ expect((await reception.get('/api/pharmacy/orders')).status()).toBe(403);
+ expect((await reception.get('/api/payments/pharmacy/missing')).status()).toBe(403);
+ expect((await doctor.post('/api/patients',{data:{full_name:'Synthetic Forbidden'}})).status()).toBe(403);
+ expect((await doctor.get('/api/pharmacy/orders')).status()).toBe(403);
+ expect((await doctor.get('/api/payments/daily')).status()).toBe(403);
+ expect((await pharm.get('/api/patients')).status()).toBe(403);
+ expect((await pharm.get('/api/pharmacy/orders')).status()).toBe(200);
+ expect((await pharm.get('/api/payments/consultation/fixture-today')).status()).toBe(403);
+ expect((await pharm.post('/api/payments/invoices',{data:{kind:'consultation',reference_id:'fixture-today',amount_paise:1}})).status()).toBe(403);
+ expect((await reception.get('/api/patients/11111111-1111-4111-8111-111111111111')).status()).toBe(404);
+ expect((await reception.post('/api/patients',{headers:{Origin:'https://wrong.example'},data:{full_name:'Synthetic CSRF'}})).status()).toBe(403);
+ const patient=await reception.post('/api/patients',{data:{full_name:'Synthetic Staff Patient'}});expect(patient.status()).toBe(201);const pat=(await patient.json()).patient;
+ const e=await doctor.post('/api/consultations',{data:{patient_id:pat.id,doctor_name:'False Name',request_id:crypto.randomUUID()}});expect(e.status()).toBe(201);const enc=(await e.json()).encounter;expect(enc.doctor_name).toBe('Synthetic Fixture Doctor');expect(enc.author_staff_id).toBe(d.id);
+ const dd=await request.post('/api/appointments/doctors',{headers:dev,data:{name:'Synthetic Other Clinician'}});expect(dd.status()).toBe(201);const otherDoctor=(await dd.json()).id;
+ const od=await invite('synthetic-doctor-two','doctor',otherDoctor);expect((await enroll(other,'synthetic-doctor-two',od.invite)).status()).toBe(200);
+ expect((await other.get('/api/consultations/'+enc.id)).status()).toBe(403);
+ expect((await other.put('/api/consultations/'+enc.id,{data:{version:1,doctor_name:'False Name',clinical:{notes:'Synthetic prohibited'},ink:[[]]}})).status()).toBe(403);
+ expect((await other.post('/api/prescriptions',{data:{encounter_id:enc.id,request_id:crypto.randomUUID()}})).status()).toBe(403);
+ expect((await doctor.put('/api/consultations/'+enc.id,{data:{version:1,doctor_name:'False Name',clinical:{notes:'Synthetic allowed'},ink:[[]]}})).status()).toBe(200);
+ expect((await doctor.post('/api/consultations/'+enc.id+'/finalize',{data:{version:2,confirmed:true}})).status()).toBe(200);
+ expect((await other.get('/api/consultations/'+enc.id)).status()).toBe(200);
+ const list=(await (await admin.get('/api/staff')).json()).items;const account=list.find((a:any)=>a.id===r.id);
+ expect((await admin.post('/api/staff/'+r.id+'/control',{data:{action:'revoke',version:account.version,confirmed:true}})).status()).toBe(200);
+ expect((await reception.get('/api/patients')).status()).toBe(401);
+ expect((await reception.post('/api/auth/login',{data:{username:'synthetic-reception',password,code:code()}})).status()).toBe(200);
+ expect((await other.post('/api/auth/login',{data:{username:'synthetic-reception',password,code:code()}})).status()).toBe(401);
+ const updated=(await (await admin.get('/api/staff')).json()).items.find((a:any)=>a.id===r.id);
+ expect((await admin.post('/api/staff/'+r.id+'/control',{data:{action:'disable',version:updated.version,confirmed:true}})).status()).toBe(200);
+ expect((await reception.get('/api/patients')).status()).toBe(401);
+ const audit=(await (await admin.get('/api/staff/audit')).json()).items;expect(audit.some((a:any)=>a.actor_id===r.id&&a.operation==='denied')).toBeTruthy();expect(audit.some((a:any)=>a.actor_id===d.id&&a.route==='/api/consultations')).toBeTruthy();
+ expect((await admin.post('/api/auth/logout',{data:{}})).status()).toBe(200);expect((await admin.get('/api/staff')).status()).toBe(401);
+ }finally{await Promise.all([admin.dispose(),reception.dispose(),doctor.dispose(),pharm.dispose(),other.dispose()])}
+});
+test('staff browser: role-specific navigation with real session cookie',async({page,request})=>{
+ const r=await request.post('/api/staff/invite',{headers:dev,data:{username:'synthetic-browser-pharm',display_name:'Synthetic Browser Pharmacist',role:'pharmacist'}});expect(r.status()).toBe(201);const inv=(await r.json()).invite;
+ await page.goto('/');await page.getByRole('button',{name:'Accept invitation'}).click();await page.getByLabel('Staff username').fill('synthetic-browser-pharm');await page.getByLabel('One-time invitation code').fill(inv);await page.getByLabel('Password',{exact:true}).fill(password);
+ const key=await page.locator('.invite-code').textContent();let v=0,n=0;const b:number[]=[];for(const ch of key!){v=(v<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);n+=5;if(n>=8){n-=8;b.push((v>>>n)&255)}}const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));const mac=createHmac('sha1',Buffer.from(b)).update(counter).digest();
+ await page.getByLabel('Authenticator code').fill(String((mac.readUInt32BE(mac[19]&15)&0x7fffffff)%1000000).padStart(6,'0'));await page.getByRole('button',{name:'Activate staff account'}).click();await expect(page.locator('.nav').getByRole('button',{name:/Pharmacy/})).toBeVisible({timeout:15000});
+ await expect(page.locator('.nav').getByRole('button',{name:/Admin|Doctor|Patients|Appointments/})).toHaveCount(0);
+ await page.reload();await expect(page.locator('.nav').getByRole('button',{name:/Pharmacy/})).toBeVisible();await page.getByRole('button',{name:'Sign out'}).click();await expect(page.getByRole('button',{name:'Staff sign in'})).toBeVisible();
+});

@@ -77,7 +77,7 @@ appointmentRoutes.get('/',async c=>{
  const items=(await db.prepare(join+' WHERE '+where.join(' AND ')+" ORDER BY CASE WHEN a.status='in_consultation' THEN 0 WHEN a.status='waiting' AND a.priority='urgent' THEN 1 WHEN a.status='waiting' THEN 2 WHEN a.status='booked' THEN 3 ELSE 4 END,CASE WHEN a.status='waiting' THEN a.checked_in_at ELSE a.starts_at END,a.token,a.id LIMIT 501").bind(...values).all()).results;
  return c.json({items:items.slice(0,500),truncated:items.length>500,day:day.data});
 });
-appointmentRoutes.get('/:id/events',async c=>{const h=c.get('hospitalId'),v=c.req.param('id');if(!await visit(c.env.DB,h,v))return c.json({error:'Appointment not found'},404);return c.json({items:(await c.env.DB.prepare('SELECT * FROM appointment_events WHERE hospital_id=? AND appointment_id=? ORDER BY id').bind(h,v).all()).results})});
+appointmentRoutes.get('/:id/events',async c=>{const h=c.get('hospitalId'),v=c.req.param('id');const found=await visit(c.env.DB,h,v);if(!found)return c.json({error:'Appointment not found'},404);if(c.get('identity')?.role==='doctor'&&found.doctor_id!==c.get('identity').doctor_id)return c.json({error:'Permission denied'},403);return c.json({items:(await c.env.DB.prepare('SELECT * FROM appointment_events WHERE hospital_id=? AND appointment_id=? ORDER BY id').bind(h,v).all()).results})});
 appointmentRoutes.post('/',async c=>{
  const p=bookingSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
  const v=p.data,h=c.get('hospitalId'),db=c.env.DB,hash=await digest(v);
@@ -117,6 +117,7 @@ appointmentRoutes.post('/:id/priority',async c=>{
 appointmentRoutes.post('/:id/status',async c=>{
  const p=statusSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
  const h=c.get('hospitalId'),db=c.env.DB,v=await visit(db,h,c.req.param('id')),d=p.data;if(!v)return c.json({error:'Appointment not found'},404);
+ const actor=c.get('identity');if(actor?.role==='doctor'&&(actor.doctor_id!==v.doctor_id||d.status!=='in_consultation'))return c.json({error:'Only assigned doctor can start this consultation'},403);
  const transitions:Record<string,string[]>={booked:['waiting','cancelled','no_show'],waiting:['in_consultation','cancelled'],in_consultation:['consultation_done'],consultation_done:['completed']};
  if(d.status==='consultation_done')return c.json({error:'Finalize the linked consultation in the doctor workspace first'},409);
  if(v.version!==d.version||!transitions[v.status]?.includes(d.status))return c.json({error:'Appointment changed or invalid status transition'},409);

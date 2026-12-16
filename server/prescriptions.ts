@@ -26,8 +26,8 @@ async function detail(db:D1Database,bucket:R2Bucket,h:string,r:Rx){
 prescriptionRoutes.get('/encounters/:id',async c=>{
  const h=c.get('hospitalId'),db=c.env.DB,e=await encounter(db,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);
  const rows=(await db.prepare('SELECT * FROM prescriptions WHERE hospital_id=? AND encounter_id=? ORDER BY created_at DESC,id DESC LIMIT 101').bind(h,e.id).all<Rx>()).results;
- const active=rows.find(r=>r.state!=='cancelled');
- return c.json({items:rows.slice(0,100).map(summary),truncated:rows.length>100,active:active?await detail(db,c.env.DOCUMENTS,h,active):null});
+ const visible=c.get('identity')?.role==='doctor'&&e.author_staff_id!==c.get('identity').id?rows.filter(r=>r.state!=='draft'):rows;const active=visible.find(r=>r.state!=='cancelled');
+ return c.json({items:visible.slice(0,100).map(summary),truncated:visible.length>100,active:active?await detail(db,c.env.DOCUMENTS,h,active):null});
 });
 prescriptionRoutes.post('/',async c=>{
  const p=z.object({encounter_id:key,request_id:z.string().uuid()}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
@@ -42,7 +42,7 @@ prescriptionRoutes.post('/',async c=>{
  if(!found||found.encounter_id!==e.id)return c.json({error:'Medicine note changed. Reload it.'},409);
  return c.json({prescription:await detail(db,c.env.DOCUMENTS,h,found)},r.meta.changes?201:200);
 });
-prescriptionRoutes.get('/:id',async c=>{const h=c.get('hospitalId'),r=await get(c.env.DB,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);return c.json({prescription:await detail(c.env.DB,c.env.DOCUMENTS,h,r)})});
+prescriptionRoutes.get('/:id',async c=>{const h=c.get('hospitalId'),r=await get(c.env.DB,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(c.get('identity')?.role==='doctor'&&r.state==='draft'&&(await encounter(c.env.DB,h,r.encounter_id))?.author_staff_id!==c.get('identity').id)return c.json({error:'Permission denied'},403);return c.json({prescription:await detail(c.env.DB,c.env.DOCUMENTS,h,r)})});
 prescriptionRoutes.put('/:id',async c=>{
  const p=z.object({version,ink:pages,instructions:z.string().max(4000).default('')}).safeParse(await c.req.json());if(!p.success)return c.json(err(p),400);
  const h=c.get('hospitalId'),db=c.env.DB,r=await get(db,h,c.req.param('id'));if(!r)return c.json({error:'Medicine note not found'},404);if(c.get('identity')?.role==='doctor'&&(await encounter(db,h,r.encounter_id))?.author_staff_id!==c.get('identity').id)return c.json({error:'Only the original clinician may change this medicine note'},403);if(r.state!=='draft')return c.json({error:'Issued notes are read-only'},409);

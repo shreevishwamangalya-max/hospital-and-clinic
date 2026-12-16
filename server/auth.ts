@@ -19,7 +19,7 @@ const allowed=(e:AuthBindings)=>e.APP_ENV==='development'&&!!e.BOOTSTRAP_HOSPITA
 const mfaReady=(e:AuthBindings)=>allowed(e)&&/^[a-f0-9]{64}$/i.test(e.STAFF_MFA_KEY||'');
 export const syntheticEnabled=(e:AuthBindings)=>allowed(e)&&e.ALLOW_SYNTHETIC_TOKEN==='synthetic-tests-only'&&!!e.AUTH_TOKEN_HASH;
 function secureCookie(c:Context<Env>,value:string,age:number){const secure=new URL(c.req.url).protocol==='https:';c.header('Set-Cookie',cookie+'='+value+'; Path=/api; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''))}
-export function sameOrigin(c:Context<Env>){return c.req.header('Origin')===new URL(c.req.url).origin}
+export function sameOrigin(c:Context<Env>){const u=new URL(c.req.url);return (u.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(u.hostname))&&c.req.header('Origin')===u.origin}
 function cookieValue(c:Context<Env>){return c.req.header('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)||''}
 async function pbkdf(p:string,salt:string){const key=await crypto.subtle.importKey('raw',encoder.encode(p),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:fromHex(salt),iterations:600000},key,256))}
 async function encrypt(e:AuthBindings,secret:string,staff:string){const key=await crypto.subtle.importKey('raw',fromHex(e.STAFF_MFA_KEY!),{name:'AES-GCM'},false,['encrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(staff)},key,encoder.encode(secret));return hex(iv)+':'+hex(cipher)}
@@ -33,7 +33,7 @@ export async function audit(db:D1Database,i:Identity,operation:string,route:stri
 function publicIdentity(i:Identity){return {id:i.id,username:i.username,display_name:i.display_name,role:i.role,doctor_id:i.doctor_id,doctor_name:i.doctor_name}}
 async function session(c:Context<Env>,i:Account){const token=random(32),hash=await sha(token),t=now();const r=await c.env.DB.prepare("INSERT INTO staff_sessions(id,hospital_id,staff_id,expires,last_seen) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM staff_accounts WHERE id=? AND hospital_id=? AND state='active' AND version=?)").bind(hash,i.hospital_id,i.id,t+8*3600,t,i.id,i.hospital_id,i.version).run();if(!r.meta.changes)return c.json({error:'Account changed; sign in again'},409);secureCookie(c,token,8*3600);await audit(c.env.DB,i,'login','/api/auth/login',200);return c.json({identity:publicIdentity(i)})}
 export async function authenticate(c:Context<Env>):Promise<Identity|null>{
- if(!allowed(c.env))return null;
+ if(!allowed(c.env))return null;const u=new URL(c.req.url);if(u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))return null;
  const raw=cookieValue(c);
  if(raw&&/^[a-f0-9]{64}$/.test(raw)&&mfaReady(c.env)){
  const hash=await sha(raw),t=now();const i=await c.env.DB.prepare("SELECT a.id,a.hospital_id,a.username,a.display_name,a.role,a.doctor_id,d.name AS doctor_name,s.id AS session_id FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id AND a.hospital_id=s.hospital_id LEFT JOIN doctors d ON d.id=a.doctor_id AND d.hospital_id=a.hospital_id WHERE s.id=? AND s.revoked=0 AND s.expires>? AND s.last_seen>? AND a.state='active' AND (a.role<>'doctor' OR d.active=1)").bind(hash,t,t-1800).first<Identity>();if(i){await c.env.DB.prepare('UPDATE staff_sessions SET last_seen=? WHERE id=? AND revoked=0 AND last_seen<?').bind(t,hash,t-60).run();return i}

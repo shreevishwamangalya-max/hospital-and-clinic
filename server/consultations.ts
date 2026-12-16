@@ -31,7 +31,7 @@ const safety=async(db:D1Database,h:string,p:string)=>await db.prepare('SELECT al
 consultationRoutes.get('/patients/:patientId',async c=>{
  const h=c.get('hospitalId'),p=c.req.param('patientId'),db=c.env.DB;const profile=await patient(db,h,p);if(!profile)return c.json({error:'Patient not found'},404);
  const page=Number(c.req.query('page')||1);if(!Number.isInteger(page)||page<1||page>100000)return c.json({error:'Invalid page'},400);
- const list=(await db.prepare('SELECT id,doctor_name,appointment_id,state,version,chief_complaint,created_at,updated_at,finalized_at FROM encounters WHERE hospital_id=? AND patient_id=? ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?').bind(h,p,(page-1)*25).all()).results;
+ const actor=c.get('identity');const list=(await db.prepare("SELECT id,doctor_name,appointment_id,state,version,chief_complaint,created_at,updated_at,finalized_at FROM encounters WHERE hospital_id=? AND patient_id=? AND (? IS NULL OR state<>'draft' OR author_staff_id=?) ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?").bind(h,p,actor?.role==='doctor'?actor.id:null,actor?.role==='doctor'?actor.id:null,(page-1)*25).all()).results;
  const docs=(await db.prepare('SELECT id,kind,created_at FROM documents WHERE hospital_id=? AND patient_id=? AND archived_at IS NULL ORDER BY record_day DESC,created_at DESC LIMIT 100').bind(h,p).all()).results;
  return c.json({patient:profile,allergies:await safety(db,h,p),items:list.slice(0,25),has_more:list.length>25,documents:docs});
 });
@@ -65,7 +65,7 @@ consultationRoutes.post('/',async c=>{
  return c.json({encounter:await details(db,c.env.DOCUMENTS,h,(await get(db,h,id))!)},201);
 });
 consultationRoutes.get('/:id',async c=>{
- const h=c.get('hospitalId'),e=await get(c.env.DB,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);return c.json({encounter:await details(c.env.DB,c.env.DOCUMENTS,h,e)});
+ const h=c.get('hospitalId'),e=await get(c.env.DB,h,c.req.param('id'));if(!e)return c.json({error:'Consultation not found'},404);if(c.get('identity')?.role==='doctor'&&e.state==='draft'&&e.author_staff_id!==c.get('identity').id)return c.json({error:'Permission denied'},403);return c.json({encounter:await details(c.env.DB,c.env.DOCUMENTS,h,e)});
 });
 consultationRoutes.put('/:id',async c=>{
  const parsed=updateSchema.safeParse(await c.req.json());if(!parsed.success)return c.json(err(parsed),400);
