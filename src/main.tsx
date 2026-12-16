@@ -8,6 +8,7 @@ import { PharmacyNotes, type Order } from './prescriptions';
 import { InventoryWorkspace } from './inventory';
 import {DailyPayments,PaymentOperations} from './payments';
 import {WebsitePaymentOperations} from './website-payments';
+import {NotificationWorkspace} from './website-notifications';
 import {WebsiteContentWorkspace,WebsiteInquiryWorkspace} from './website-admin';
 import {WebsiteManagementOperations} from './website-management';
 import {StaffGate,StaffAdmin,type Staff} from './staff';
@@ -31,7 +32,7 @@ function Workspace({staff,signout}:{staff:Staff;signout:()=>Promise<void>}){cons
  {page==='Appointments'&&<AppointmentWorkspace canManageSchedule={admin} canOpenClinical={clinician} initialPatient={appointmentPatient} onPatientConsumed={()=>setAppointmentPatient(null)} onChanged={refresh} onOpen={(p,name,appointmentId)=>openPatient(p,name,appointmentId)}/>}
  {page==='Doctor'&&<><div className="top"><div><h2>Doctor workspace</h2><p>Review the patient’s history, write and save the next visit.</p></div></div><div className="two doctor"><div className="panel"><fieldset disabled={visitDirty} style={{border:0,padding:0,margin:0,minWidth:0}}><DoctorQueue onOpen={(p,name,appointmentId)=>openPatient(p,name,appointmentId)}/><h3>Choose patient</h3><PatientPicker label="Find patient" selected={selected} onSelect={p=>openPatient(p)}/></fieldset>{visitDirty&&<p role="status">Save the current draft before choosing another patient.</p>}</div><div>{selected?<><ConsultationWorkspace staffId={staff.role==='doctor'?staff.id:undefined} fixedDoctor={staff.doctor_name||undefined} key={selected.id+':'+(visitAppointment||'manual')} patient={selected} appointmentId={visitAppointment} initialDoctor={staff.doctor_name||doctor} onDoctor={setDoctor} onDirty={reportDirty}/></>:<div className="panel"><p>Choose a patient to view their medical history and start a consultation.</p></div>}</div></div></>}
  {page==='Pharmacy'&&<><div className="top"><div><h2>Pharmacy</h2><p>Incoming medicine notes and stock.</p></div></div><InventoryWorkspace notes={<PharmacyNotes onChanged={refresh}/>} onChanged={refresh}/></>}
- {page==='Website'&&reception&&<><h2>Website administration</h2><p>Manage the public website and callback requests from the same staff workspace.</p>{admin&&<WebsiteContentWorkspace/>}<WebsiteInquiryWorkspace/>{admin&&<><WebsitePaymentOperations/><WebsiteManagementOperations/></>}</>}
+ {page==='Website'&&reception&&<><h2>Website administration</h2><p>Manage the public website and callback requests from the same staff workspace.</p>{admin&&<WebsiteContentWorkspace/>}<WebsiteInquiryWorkspace/><NotificationWorkspace/>{admin&&<><WebsitePaymentOperations/><WebsiteManagementOperations/></>}</>}
  {page==='Admin'&&<><h2>Clinic overview</h2><div className="cards"><Stat name="Patients" count={patientTotal}/><Stat name="Visits today" count={appointments.length}/>{test&&<Stat name="Medicine orders" count={orders.length}/>}<Stat name="Medicines" count={medicines.length}/></div><DailyPayments/><PaymentOperations/><StaffAdmin/><div className="warning">Staff access is implemented. Live payment approval and independent clinical security validation remain pending. It must not be used clinically yet.</div></>}
  </div></main></div>;
 }
