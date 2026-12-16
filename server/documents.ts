@@ -10,7 +10,7 @@ const upload=metadata.extend({origin:z.enum(['pdf','paper_scan','optimized_scan'
 type Row={id:string;hospital_id:string;patient_id:string;title:string;kind:string;record_day:string|null;source_name:string;object_key:string;sha256:string;original_bytes:number|null;stored_bytes:number|null;encoding:'identity'|'gzip';page_count:number|null;origin:string;version:number;archived_at:string|null;archive_reason:string|null;created_at:string;updated_at:string|null};
 const fields='id,patient_id,title,kind,record_day,source_name,original_bytes,stored_bytes,page_count,origin,version,archived_at,archive_reason,created_at,updated_at';
 const digest=async(b:ArrayBuffer)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b))).map(n=>n.toString(16).padStart(2,'0')).join('');
-const patient=(db:D1Database,h:string,p:string)=>db.prepare('SELECT id,full_name,mrn FROM patients WHERE hospital_id=? AND id=?').bind(h,p).first();
+const patient=(db:D1Database,h:string,p:string)=>db.prepare('SELECT id,full_name,mrn FROM patients WHERE hospital_id=? AND id=? AND registration_state=\'verified\'').bind(h,p).first();
 const row=(db:D1Database,h:string,p:string,id:string)=>db.prepare('SELECT * FROM documents WHERE hospital_id=? AND patient_id=? AND id=?').bind(h,p,id).first<Row>();
 const info=(db:D1Database,h:string,p:string,id:string)=>db.prepare('SELECT '+fields+' FROM documents WHERE hospital_id=? AND patient_id=? AND id=?').bind(h,p,id).first();
 const bad=(r:{error:{issues:{message:string}[]}})=>({error:r.error.issues[0]?.message||'Check document details'});

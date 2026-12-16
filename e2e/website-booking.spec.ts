@@ -15,7 +15,7 @@ async function list(request:APIRequestContext,id:string){return (await (await re
 test('website API: no-login booking shares calendar, concurrent booking is atomic, duplicate requests safe',async({request})=>{
  const d=await doctor(request,'Synthetic Public Calendar Doctor'),s=await slots(request,d);expect(s).toHaveLength(6);
  const p=await request.post('/api/patients',{headers:staff,data:{full_name:'Synthetic Public Calendar Existing',phone:'9999999997'}});expect(p.status()).toBe(201);const existing=(await p.json()).id;
- const a=booking(d,s[0].starts_at,'Synthetic Public Calendar Existing'),b=booking(d,s[0].starts_at,'Synthetic Public Calendar Other','9999999996');
+ const a=booking(d,s[0].starts_at,'Synthetic Public Calendar Existing'),b=booking(d,s[0].starts_at,'Synthetic Public Calendar Existing');
  expect((await request.post('/api/public/bookings',{data:a})).status()).toBe(403);
  expect((await publicBook(request,{...a,challenge:'wrong'})).status()).toBe(403);
  expect((await publicBook(request,{...a,service:'not-in-catalog'})).status()).toBe(400);

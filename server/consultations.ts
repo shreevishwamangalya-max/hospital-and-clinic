@@ -16,7 +16,7 @@ const startSchema=z.object({patient_id:key,doctor_name:name,appointment_id:key.o
 const updateSchema=content.extend({version:z.number().int().min(1)});
 const safetySchema=z.object({version:z.number().int().min(0),allergy_status:z.enum(['unknown','none_reported','reported']),allergy_notes:short}).refine(v=>v.allergy_status!=='reported'||!!v.allergy_notes,{message:'Enter the reported allergy details'});
 type Encounter={author_staff_id:string|null;id:string;hospital_id:string;patient_id:string;doctor_id:string|null;appointment_id:string|null;doctor_name:string;state:string;version:number;clinical_json:string;ink_key:string|null;ink_hash:string|null;chief_complaint:string|null;notes:string|null;created_at:string;updated_at:string|null;finalized_at:string|null;content_hash:string|null;request_hash:string|null;allergy_snapshot_json:string|null};
-const patient=async(db:D1Database,h:string,p:string)=>db.prepare('SELECT id,mrn,full_name,phone,birth_date,sex,age_years,age_recorded_on,version FROM patients WHERE hospital_id=? AND id=?').bind(h,p).first();
+const patient=async(db:D1Database,h:string,p:string)=>db.prepare('SELECT id,mrn,full_name,phone,birth_date,sex,age_years,age_recorded_on,version FROM patients WHERE hospital_id=? AND id=? AND registration_state=\'verified\'').bind(h,p).first();
 const get=async(db:D1Database,h:string,id:string)=>db.prepare('SELECT * FROM encounters WHERE hospital_id=? AND id=?').bind(h,id).first<Encounter>();
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
 const err=(r:{error:{issues:{message:string}[]}})=>({error:r.error.issues[0]?.message||'Check consultation details'});
