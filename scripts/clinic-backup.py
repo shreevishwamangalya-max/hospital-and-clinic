@@ -63,12 +63,17 @@ def create(db_path,objects_path,output):
             m.check(src);src.backup(db);m.check(db);refs,unknown=verify_objects(db,root)
         snap.chmod(0o600);files=collect(root)
         m.require(snap.stat().st_size+sum(p.stat().st_size for _,p in files)<=MAX,'backup exceeds rehearsal limit')
+        copied=tmp/'copied-objects';copied.mkdir(mode=0o700)
         manifest={'schema':'clinic-backup-v1','files':{},'referenced_objects':refs,'legacy_unverified_objects':unknown,'object_count':len(files)}
         archive=tmp/'plain.zip'
         with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED) as z:
             for k,p in [('database.sqlite',snap)]+[('objects/'+k,p) for k,p in files]:
                 data=p.read_bytes();manifest['files'][k]={'sha256':m.sha(data),'bytes':len(data)};z.writestr(k,data)
+                if k.startswith('objects/'):
+                    target=copied/k[len('objects/'):];target.parent.mkdir(parents=True,exist_ok=True,mode=0o700);m.write_private(target,data)
             z.writestr('manifest.json',m.canonical(manifest))
+        with closing(sqlite3.connect(snap)) as db:
+            m.require(verify_objects(db,copied)==(refs,unknown),'copied object inventory changed')
         archive.chmod(0o600);crypt('seal',archive,out)
     return {k:v for k,v in manifest.items() if k!='files'}
 def restore(backup_path,out_dir):
@@ -102,9 +107,10 @@ def restore(backup_path,out_dir):
         # Atomically publish the directory within the same owner-only parent; never overwrite.
         out.mkdir(mode=0o700)
         try:
-            for child in stage.iterdir():child.rename(out/child.name)
+            # Rename over the empty directory we exclusively reserved, on the same filesystem.
+            stage.rename(out)
         except BaseException:
-            shutil.rmtree(out);raise
+            out.rmdir();raise
     return report
 def main():
     os.umask(0o077);p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='cmd',required=True)

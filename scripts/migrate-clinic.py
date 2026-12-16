@@ -91,8 +91,8 @@ def process(db,source,source_hash):
         row=db.execute('SELECT target_id FROM migration_identity_map WHERE hospital_id=? AND source_system=? AND entity_kind=? AND source_id=?',(h,system,kind,src)).fetchone()
         require(row,'unmapped source reference')
         return row[0]
-    def add_map(kind,src,target,decision):
-        db.execute('INSERT INTO migration_identity_map VALUES(?,?,?,?,?,?,?)',(h,system,kind,src,target,batch,decision))
+    def add_map(kind,src,target,decision,reason=None):
+        db.execute('INSERT INTO migration_identity_map(hospital_id,source_system,entity_kind,source_id,target_id,batch_id,decision,review_reason) VALUES(?,?,?,?,?,?,?,?)',(h,system,kind,src,target,batch,decision,reason))
     for i,r in enumerate(source['patients']):
         exact(r,['source_id','full_name','mrn','decision'],['phone','birth_date','sex','target_id','review_reason'])
         src=ident(r['source_id']);n,nk=name(r['full_name']);mrn=string(r['mrn'],1,80);p,pk=phone(r.get('phone'))
@@ -115,7 +115,7 @@ def process(db,source,source_hash):
             db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name,phone,birth_date,sex,name_key,phone_key,duplicate_reason,registration_state,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'verified',CURRENT_TIMESTAMP)",(target,h,mrn,n,p,birth,sex,nk,pk,reason))
             summary['created_patients']+=1
             if decision=='separate': summary['separate_patients']+=1
-        add_map('patient',src,target,decision)
+        add_map('patient',src,target,decision,string(r.get('review_reason'),5,300) if decision in ('link','separate') else None)
     for r in source['doctors']:
         exact(r,['source_id','name','decision'],['specialty','target_id','review_reason'])
         src=ident(r['source_id']);n,nk=name(r['name']);decision=r['decision']
@@ -129,7 +129,7 @@ def process(db,source,source_hash):
             target=target_id(h,system,'doctor',src)
             db.execute('INSERT INTO doctors(id,hospital_id,name,name_key,specialty,active,public_bookable) VALUES(?,?,?,?,?,0,0)',(target,h,n,nk,string(r.get('specialty',''),0,100)))
             summary['created_doctors']+=1
-        add_map('doctor',src,target,decision)
+        add_map('doctor',src,target,decision,string(r.get('review_reason'),5,300) if decision=='link' else None)
     for r in source['appointments']:
         exact(r,['source_id','patient_source_id','doctor_source_id','starts_at','ends_at','status'])
         src=ident(r['source_id']);patient=mapped('patient',r['patient_source_id']);doctor=mapped('doctor',r['doctor_source_id'])

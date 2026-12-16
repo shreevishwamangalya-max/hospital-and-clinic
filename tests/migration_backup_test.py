@@ -32,6 +32,7 @@ class MigrationBackup(unittest.TestCase):
         self.assertEqual(p['summary']['created_patients'],1);self.assertEqual(p['summary']['linked_patients'],1);self.assertEqual(p['summary']['historical_appointments'],2);self.assertEqual(p['summary']['content_drafts'],1)
         with closing(sqlite3.connect(out)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM migration_identity_map').fetchone(),(6,))
+            self.assertEqual(db.execute("SELECT review_reason FROM migration_identity_map WHERE source_id='p2'").fetchone(),('Verified synthetic match',))
             self.assertEqual(db.execute("SELECT patient_id FROM appointments WHERE status='cancelled'").fetchone(),('existing',))
             self.assertEqual(db.execute('SELECT active,public_bookable FROM doctors').fetchone(),(0,0))
             self.assertEqual(db.execute('SELECT count(*) FROM website_content_public').fetchone(),(0,))

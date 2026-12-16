@@ -9,7 +9,8 @@ CREATE TABLE migration_identity_map(
  hospital_id TEXT NOT NULL REFERENCES hospitals(id),source_system TEXT NOT NULL,
  entity_kind TEXT NOT NULL CHECK(entity_kind IN ('patient','doctor','appointment','content')),
  source_id TEXT NOT NULL,target_id TEXT NOT NULL,batch_id TEXT NOT NULL REFERENCES migration_batches(id),
- decision TEXT NOT NULL CHECK(decision IN ('create','link','separate','draft')),
+ decision TEXT NOT NULL CHECK(decision IN ('create','link','separate','draft')),review_reason TEXT,
+ CHECK(decision NOT IN ('link','separate') OR (review_reason IS NOT NULL AND length(review_reason)>=5)),
  PRIMARY KEY(hospital_id,source_system,entity_kind,source_id)
 );
 CREATE TRIGGER migration_map_scope BEFORE INSERT ON migration_identity_map WHEN
