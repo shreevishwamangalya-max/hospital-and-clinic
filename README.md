@@ -24,3 +24,6 @@ Public appointment preview: see [Website booking](docs/WEBSITE-BOOKING.md). No c
 
 ### Part 4 — appointment checkout
 See [Website payment and offers](docs/WEBSITE-PART-4.md). Opt-in sandbox only; production remains blocked.
+
+### Part 5 — private appointment management
+See [No-login appointment management](docs/WEBSITE-PART-5.md). Booking-scoped codes, atomic changes, admin recovery and paid cancellation reconciliation. Preview only.

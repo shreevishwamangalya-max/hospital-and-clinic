@@ -169,4 +169,37 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError): db.execute("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise) VALUES('cash','demo-clinic','wi_wb_2','cash',45000)")
         with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_checkouts SET amount_paise=100 WHERE id='wb_2'")
 
+    def test_management_atomic_rotation_and_paid_cancellation(self):
+        import datetime as dt
+        db=self.db
+        day=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=2,hours=5,minutes=30)).date().isoformat()
+        start=day+'T03:30:00.000Z'; middle=day+'T04:00:00.000Z'; end=day+'T04:30:00.000Z'; expiry=(dt.date.fromisoformat(day)+dt.timedelta(days=1)).isoformat()+'T03:30:00.000Z'; next_expiry=expiry.replace('03:30','04:00')
+        db.execute("INSERT INTO doctors(id,hospital_id,name,name_key,public_bookable) VALUES('md','demo-clinic','Synthetic Management','synthetic management',1)")
+        db.execute("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes) VALUES('demo-clinic','md',?,'09:00','11:00',30)",(day,))
+        db.execute("INSERT INTO consultation_tariffs(hospital_id,doctor_id,amount_paise) VALUES('demo-clinic','md',50000)")
+        db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name,phone,registration_state) VALUES('mp','demo-clinic','MP','Synthetic','+919999999999','website_pending')")
+        db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,booking_source) VALUES('ma','demo-clinic','mp','md','Synthetic Management',?,?,?,'website')",(start,middle,day))
+        db.execute("INSERT INTO website_bookings(id,hospital_id,appointment_id,original_patient_id,request_id,request_hash,service_slug) VALUES('mb','demo-clinic','ma','mp','mr','hash','consultation')")
+        db.execute("INSERT INTO website_manage_keys(booking_id,hospital_id,token_hash,expires_at) VALUES('mb','demo-clinic',?,?)",('a'*64,expiry))
+        db.execute("INSERT INTO website_checkouts(id,hospital_id,booking_id,appointment_id,request_id,doctor_id,service_slug,customer_key,base_paise,discount_paise,amount_paise,expires_at) VALUES('mc','demo-clinic','mb','ma','mr','md','consultation','key',50000,0,50000,'2099-01-01T00:00:00.000Z')")
+        def event(id,op,ver,gen,old,new,s=None,e=None,d=None,ex=expiry):
+            db.execute("INSERT INTO website_manage_events(id,hospital_id,booking_id,operation,expected_generation,expected_version,old_hash,next_hash,starts_at,ends_at,visit_day,new_expiry) VALUES(?,'demo-clinic','mb',?,?,?,?,?,?,?,?,?)",(id,op,gen,ver,old*64,new*64,s,e,d,ex))
+        with self.assertRaises(sqlite3.IntegrityError): event('pending','cancel',1,1,'a','b')
+        db.execute("UPDATE website_checkouts SET state='paid',provider_id='synthetic' WHERE id='mc'")
+        with self.assertRaises(sqlite3.IntegrityError): event('stale','cancel',1,1,'a','b')
+        db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('otherp','demo-clinic','OTHERP','Synthetic')")
+        db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day) VALUES('othera','demo-clinic','otherp','md','Synthetic Management',?,?,?)",(middle,end,day))
+        with self.assertRaises(sqlite3.IntegrityError): event('busy','reschedule',2,1,'a','b',middle,end,day,next_expiry)
+        db.execute("UPDATE appointments SET status='cancelled',version=version+1 WHERE id='othera'")
+        event('move','reschedule',2,1,'a','b',middle,end,day,next_expiry)
+        self.assertEqual(db.execute("SELECT starts_at,version FROM appointments WHERE id='ma'").fetchone(),(middle,3))
+        self.assertEqual(db.execute("SELECT token_hash,generation FROM website_manage_keys WHERE booking_id='mb'").fetchone(),('b'*64,2))
+        with self.assertRaises(sqlite3.IntegrityError): event('old','cancel',3,2,'a','c',ex=next_expiry)
+        event('cancel','cancel',3,2,'b','c',ex=next_expiry)
+        self.assertEqual(db.execute("SELECT status FROM appointments WHERE id='ma'").fetchone(),('cancelled',))
+        self.assertEqual(db.execute("SELECT amount_paise,reconciliation_state,invoice_id FROM website_cancel_summary WHERE booking_id='mb'").fetchone(),(50000,'review_required',None))
+        db.execute("UPDATE website_cancel_cases SET manual_reference='synthetic-ref',manual_reason='Synthetic manual review',manual_actor='admin',manual_recorded_at=CURRENT_TIMESTAMP WHERE booking_id='mb'")
+        self.assertEqual(db.execute("SELECT reconciliation_state FROM website_cancel_summary WHERE booking_id='mb'").fetchone(),('manual_recorded',))
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_cancel_cases SET manual_reason='changed' WHERE booking_id='mb'")
+
 if __name__=='__main__': unittest.main()
