@@ -20,3 +20,6 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 
 /* Intrinsic image attributes reserve space without fixing an oversized rendered height. */
 .hero-photo,.portrait,.detail-photo,.article-photo{height:auto}.card-photo{object-fit:cover}
+
+/* Release audit: calm, consistent premium reading rhythm, with no new fonts or remote assets. */
+.prose{overflow-wrap:anywhere}.prose p,.prose li{line-height:1.8}.prose h2,.prose h3{scroll-margin-top:120px}.card,.info{min-width:0}.card h3,.info h3{overflow-wrap:anywhere}.card a:focus-visible,.info a:focus-visible{outline-offset:4px}.card-photo{background:#f6f1e7}.hero-photo{background:#faf7ef}.btn{touch-action:manipulation}.card .btn{white-space:normal}.booking-success,.booking-error{overflow-wrap:anywhere}.prose a{text-underline-offset:.2em}.prose a:hover{text-decoration-thickness:2px}@media(max-width:480px){.prose p,.prose li{line-height:1.75}.card,.info{max-width:100%}}
