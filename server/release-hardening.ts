@@ -1,7 +1,7 @@
 import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Identity} from './auth';
-type Env={Bindings:{DB:D1Database;BOOTSTRAP_HOSPITAL_ID:string},Variables:{hospitalId:string;identity:Identity}};
+type Env={Bindings:{DB:D1Database;BOOTSTRAP_HOSPITAL_ID:string;DOCUMENTS:R2Bucket;CLINIC_RELEASE_SHA?:string},Variables:{hospitalId:string;identity:Identity}};
 export const hardeningAdmin=new Hono<Env>();
 const checks:Record<string,string>={
  pending_identity:"SELECT count(*) AS n FROM website_bookings WHERE hospital_id=? AND review_state='pending'",
@@ -18,6 +18,13 @@ const checks:Record<string,string>={
 hardeningAdmin.get('/',async c=>{
  const db=c.env.DB,h=c.get('hospitalId');const results=await db.batch<{n:number}>(Object.values(checks).map(s=>db.prepare(s).bind(h)));
  return c.json({counts:Object.fromEntries(Object.keys(checks).map((k,i)=>[k,results[i].results[0]?.n??0])),production:'blocked',retention:'manual-review-required',backup:'offline-verified-restore-required'});
+});
+hardeningAdmin.get('/readiness',async c=>{
+ const h=c.get('hospitalId');let database=false,storage=false;
+ try{database=!!await c.env.DB.prepare('SELECT id FROM hospitals WHERE id=?').bind(h).first()&&!!await c.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='privacy_review_cases'").first()}catch{}
+ try{await c.env.DOCUMENTS.list({limit:1});storage=true}catch{}
+ const release=/^[0-9a-f]{40}$/.test(c.env.CLINIC_RELEASE_SHA||'')?c.env.CLINIC_RELEASE_SHA:null;
+ return c.json({database,storage,release,production:'blocked'},database&&storage?200:503)
 });
 hardeningAdmin.get('/privacy',async c=>{const rows=(await c.env.DB.prepare('SELECT id,category,reference,created_by,created_at,version,state FROM privacy_review_current WHERE hospital_id=? ORDER BY created_at DESC,id DESC LIMIT 201').bind(c.get('hospitalId')).all()).results;return c.json({items:rows.slice(0,200),truncated:rows.length>200})});
 const reference=z.string().trim().regex(/^[A-Za-z0-9_.:-]{5,100}$/);

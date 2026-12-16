@@ -1,0 +1,78 @@
+{
+  "schema": "clinic-release-review-v1",
+  "commit": "REPLACE_WITH_EXACT_COMMIT_SHA",
+  "reviews": {
+    "ci": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "source_migration": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "clinical_workflows": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "security_privacy": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "pdf_malware": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "cashfree_sandbox": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "communications": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "cloud_backup_restore": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "accessibility_device": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "infrastructure": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "rollback": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    },
+    "domain_owner": {
+      "status": "pending",
+      "reviewer": "",
+      "evidence": "",
+      "reviewed_at": ""
+    }
+  }
+}

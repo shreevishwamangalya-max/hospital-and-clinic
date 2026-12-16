@@ -1,0 +1,46 @@
+name: Release candidate dry run
+on:
+  workflow_dispatch:
+  push:
+    branches: [website-part-10-release]
+  pull_request:
+    branches: [website-part-9-hardening]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      CLINIC_CF_ACCOUNT_ID: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      CLINIC_D1_ID: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
+      CLINIC_RELEASE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Generate and bundle isolated staging config (no deployment)
+        env:
+          CLINIC_WORKER_NAME: clinic-staging
+          CLINIC_D1_NAME: clinic-db-staging
+          CLINIC_R2_BUCKET: clinic-docs-staging
+          CLINIC_HOSPITAL_ID: clinic-staging
+          CLINIC_ORIGIN: https://staging.example.com
+        run: |
+          node scripts/prepare-release.mjs staging wrangler.release.staging.json
+          npx wrangler deploy --config wrangler.release.staging.json --dry-run --outdir /tmp/clinic-staging-bundle
+      - name: Generate and bundle locked production config (no deployment)
+        env:
+          CLINIC_D1_ID: bbbbbbbb-cccc-4ddd-8eee-ffffffffffff
+          CLINIC_WORKER_NAME: clinic-production
+          CLINIC_D1_NAME: clinic-db-production
+          CLINIC_R2_BUCKET: clinic-docs-production
+          CLINIC_HOSPITAL_ID: clinic-production
+          CLINIC_ORIGIN: https://shreevishwamangalyaayurveda.com
+        run: |
+          node scripts/prepare-release.mjs production-locked wrangler.release.production.json
+          npx wrangler deploy --config wrangler.release.production.json --dry-run --outdir /tmp/clinic-production-bundle
