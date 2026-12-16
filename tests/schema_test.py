@@ -138,6 +138,12 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("UPDATE website_bookings SET review_state='verified',review_patient_id='webp',review_actor='synthetic',review_reason='Verified directly',review_version=1,reviewed_at=CURRENT_TIMESTAMP WHERE id='wb'")
         self.assertEqual(self.db.execute("SELECT registration_state FROM patients WHERE id='webp'").fetchone(),('verified',))
         self.assertEqual(self.db.execute("SELECT version FROM appointments WHERE id='weba'").fetchone(),(2,))
+        self.db.execute("INSERT INTO payment_invoices(id,hospital_id,kind,reference_id,patient_id,amount_paise) VALUES('wi','demo-clinic','consultation','weba','webp',50000)")
+        self.db.execute("UPDATE appointments SET status='cancelled',version=version+1 WHERE id='weba'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise) VALUES('cancelled-cash','demo-clinic','wi','cash',50000)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_links(id,hospital_id,invoice_id,request_id,phone) VALUES('cancelled-link','demo-clinic','wi','cancelled-request','9999999999')")
 
     def test_website_payment_hold_and_ledger(self):
         db=self.db
