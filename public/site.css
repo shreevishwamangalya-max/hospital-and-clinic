@@ -4,3 +4,19 @@
 @media(max-width:390px){.cards{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr}.brand small{font-size:.63rem}.utility .wrap{font-size:.7rem}.hero .actions .btn{flex-basis:100%}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 
 .booking fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:14px}.booking-consent{display:flex!important;align-items:flex-start;gap:10px;flex-wrap:wrap}.booking-consent input{width:auto!important;min-height:0!important;margin-top:4px}.booking fieldset:disabled{opacity:.8}.booking-success,.booking-error{padding:16px;margin:16px 0;border:1px solid #b5c9b9;border-radius:12px;background:#f1f7f2;color:#253e2e;overflow-wrap:anywhere}.booking-error{background:#fff1eb;border-color:#dab7a8;color:#773b2c}#booking-challenge{max-width:100%;overflow:auto}.website-review{padding:12px;margin:10px 0;border:1px solid #d9e3db;border-radius:10px}
+
+/* Part 8: keyboard focus, reflow and progressive enhancement. */
+html{scroll-padding-top:105px;scroll-padding-bottom:100px}main:focus{outline:none}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #303590;outline-offset:3px}
+.footer a:focus-visible,.utility a:focus-visible{outline-color:#fff}.skip{position:fixed;top:-120px;left:12px;border:2px solid #303590;min-height:44px}.skip:focus{top:8px}
+.booking-consent input{flex:0 0 24px;width:24px!important;height:24px;min-height:24px!important;accent-color:var(--indigo)}.booking-consent a{overflow-wrap:anywhere}
+#booking-result,#manage-message,#inquiry-result{scroll-margin-top:105px;overflow-wrap:anywhere}
+.breadcrumbs{overflow-wrap:anywhere}.table-scroll{max-width:100%;overscroll-behavior-x:contain}
+.card img{object-fit:cover}.hero-photo,.portrait{object-fit:contain}
+@media(max-width:1150px){html:not(.js) .menu-toggle{display:none}html:not(.js) .header{position:static}html:not(.js) .header-row{flex-wrap:wrap}html:not(.js) nav{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-height:none;overflow:visible;box-shadow:none;padding:0 0 12px}}
+@media(max-width:760px){html{scroll-padding-top:90px;scroll-padding-bottom:90px}.mobile-actions>a{min-height:44px}.menu-toggle{min-width:44px;min-height:44px}.header-row{min-width:0}#inquiry-challenge{max-width:100%;overflow:auto}}
+@media(max-width:360px){.mobile-actions{position:static}.hero-caption,.photo-label{padding:10px;left:8px;right:8px;bottom:8px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:hover{transform:none}}
+
+/* Intrinsic image attributes reserve space without fixing an oversized rendered height. */
+.hero-photo,.portrait,.detail-photo,.article-photo{height:auto}.card-photo{object-fit:cover}
