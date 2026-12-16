@@ -65,3 +65,14 @@ if(manageForm){
  document.getElementById('manage-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(nextCode.value);say('Replacement code copied. Keep it private.')}catch{nextCode.select();say('Select and copy the code manually.')}});
  document.getElementById('manage-clear').addEventListener('click',()=>{if(!busy)clear()});
 }
+
+const inquiryForm=document.getElementById('inquiry-form');
+if(inquiryForm){
+ const fields=document.getElementById('inquiry-fields'),submit=document.getElementById('inquiry-submit'),result=document.getElementById('inquiry-result');
+ let token='',widget=null,config=null,busy=false,requestId=crypto.randomUUID(),fingerprint='';
+ const update=()=>{submit.disabled=busy||!token};
+ const reset=()=>{token=config?.synthetic?'synthetic-ci-challenge':'';if(widget!==null&&window.turnstile)window.turnstile.reset(widget);update()};
+ async function setupInquiry(){try{const r=await fetch('/api/public/booking-config',{cache:'no-store'});if(!r.ok)throw Error('Online inquiries unavailable. Contact reception.');config=await r.json();fields.disabled=false;if(config.synthetic){reset();return}const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.onload=()=>{try{widget=window.turnstile.render('#inquiry-challenge',{sitekey:config.site_key,action:'website_booking',callback:t=>{token=t;update()},'expired-callback':()=>{token='';update()},'error-callback':()=>{token='';result.textContent='Security check failed. Contact reception.';update()}})}catch{result.textContent='Security check unavailable.'}};script.onerror=()=>{result.textContent='Security check unavailable.'};document.head.append(script)}catch(e){result.textContent=e.message}}
+ inquiryForm.addEventListener('submit',async ev=>{ev.preventDefault();if(busy||!token||!inquiryForm.reportValidity())return;const data={full_name:document.getElementById('inquiry-name').value,phone:document.getElementById('inquiry-phone').value,category:document.getElementById('inquiry-category').value,consent:document.getElementById('inquiry-consent').checked};const key=JSON.stringify(data);if(key!==fingerprint){fingerprint=key;requestId=crypto.randomUUID()}busy=true;fields.disabled=true;update();try{const r=await fetch('/api/public/inquiries',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,request_id:requestId,challenge:token})});const j=await r.json();if(!r.ok)throw Error(j.error||'Inquiry failed');result.textContent='Callback requested. Reference: '+j.reference+'. This is not an appointment confirmation.';inquiryForm.reset();fingerprint='';requestId=crypto.randomUUID()}catch(e){result.textContent=e.message}finally{busy=false;fields.disabled=false;reset()}});
+ void setupInquiry();
+}

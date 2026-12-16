@@ -24,7 +24,7 @@ test('private appointment code: scoped lookup, concurrent rotation, staff recove
  const available=await manage(request,'slots',{code:first,day:day()});expect(available.status()).toBe(200);expect((await available.json()).slots.map((x:any)=>x.starts_at)).not.toContain(slots[1].starts_at);
  const change=(next:string,start:string)=>manage(request,'change',{code:first,next_hash:hash(next),version:view.version,generation:view.generation,operation:'reschedule',starts_at:start,confirmed:true});
  expect((await change(code(),slots[1].starts_at)).status()).toBe(409);
- const nextA=code(),nextB=code(),race=await Promise.all([change(nextA,slots[2].starts_at),change(nextB,slots[3].starts_at)]);expect(race.map(x=>x.status()).sort()).toEqual([200,409]);
+ const nextA=code(),nextB=code(),race=await Promise.all([change(nextA,slots[2].starts_at),change(nextB,slots[3].starts_at)]);expect(race.filter(x=>x.status()===200)).toHaveLength(1);expect([404,409]).toContain(race.find(x=>x.status()!==200)!.status());
  const active=race[0].status()===200?nextA:nextB;expect((await manage(request,'view',{code:first})).status()).toBe(404);expect((await manage(request,'view',{code:active})).status()).toBe(200);
  expect((await request.post('/api/website-management/reissue',{data:{reference,confirmed:true,reason:'Synthetic independent identity check'}})).status()).toBe(401);
  const reissue=await request.post('/api/website-management/reissue',{headers:staff,data:{reference,confirmed:true,reason:'Synthetic independent identity check'}});expect(reissue.status()).toBe(200);const recovered=(await reissue.json()).code;

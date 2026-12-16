@@ -2,6 +2,8 @@ import type {Role} from './auth';
 export function permits(role:Role,method:string,path:string){
  if(role==='test')return true;
  const read=method==='GET';
+ if(/^\/api\/website-content(?:\/|$)/.test(path))return role==='admin';
+ if(/^\/api\/website-inquiries(?:\/|$)/.test(path))return role==='admin'||role==='reception';
  if(/^\/api\/website-management(?:\/|$)/.test(path))return role==='admin';
  if(/^\/api\/website-payments(?:\/|$)/.test(path))return role==='admin';
  if(path==='/api/live')return read;

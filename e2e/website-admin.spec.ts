@@ -1,0 +1,48 @@
+import {test,expect} from '@playwright/test';
+const staff={Authorization:'Bearer e2e-synthetic-only'},pub={Origin:'http://127.0.0.1:8788'};
+test('CMS API: draft isolation, revision conflict, publication, rollback, escaped rendering, withdrawal',async({request})=>{
+ const base='/api/website-content',post=(path:string,data:unknown)=>request.post(base+path,{headers:staff,data});
+ const items=await request.get(base,{headers:staff});expect(items.status()).toBe(200);const catalogue=(await items.json()).items;expect(catalogue.filter((x:any)=>x.kind==='treatment')).toHaveLength(27);expect(catalogue.filter((x:any)=>x.kind==='package')).toHaveLength(4);
+ expect((await request.get(base)).status()).toBe(401);expect((await request.get('/site-pages/cms-catalog.json')).status()).toBe(404);
+ const key={kind:'notice',slug:'synthetic-cms-notice'},route='/updates/notice/synthetic-cms-notice';
+ const draft={...key,version:0,title:'Synthetic publication alpha',summary:'Synthetic public summary',body:'Synthetic <script>alert(99)</script> and <img src=x onerror=alert(1)>',reason:'Synthetic draft reason'};
+ expect((await post('/draft',draft)).status()).toBe(201);
+ expect((await post('/draft',draft)).status()).toBe(409);
+ expect((await request.get(route)).status()).toBe(404);expect(await (await request.get('/')).text()).not.toContain(draft.title);
+ expect((await post('/publish',{...key,version:1,revision:1,reason:'Synthetic publication review',confirmed:true,reviewed:false})).status()).toBe(400);
+ expect((await post('/publish',{...key,version:1,revision:1,reason:'Synthetic publication review',confirmed:true,reviewed:true})).status()).toBe(200);
+ const publicPage=await request.get(route);expect(publicPage.status()).toBe(200);const html=await publicPage.text();expect(html).toContain('Synthetic publication alpha');expect(html).toContain('&lt;script&gt;');expect(html).not.toContain('<script>alert(99)</script>');expect(html).not.toContain('<img src=x onerror=alert(1)>');expect(await (await request.get('/')).text()).toContain(draft.title);
+ expect((await post('/draft',{...draft,version:2,title:'Synthetic unpublished beta'})).status()).toBe(201);expect(await (await request.get(route)).text()).not.toContain('Synthetic unpublished beta');
+ expect((await post('/publish',{...key,version:3,revision:3,reason:'Synthetic beta review',confirmed:true,reviewed:true})).status()).toBe(200);
+ expect(await (await request.get(route)).text()).toContain('Synthetic unpublished beta');
+ expect((await post('/publish',{...key,version:4,revision:1,reason:'Synthetic rollback review',confirmed:true,reviewed:true})).status()).toBe(200);
+ expect(await (await request.get(route)).text()).toContain(draft.title);
+ expect((await post('/withdraw',{...key,version:5,reason:'Synthetic withdrawal review',confirmed:true})).status()).toBe(200);
+ expect((await request.get(route)).status()).toBe(404);expect(await (await request.get('/')).text()).not.toContain(draft.title);
+ expect((await post('/draft',{...draft,kind:'testimonial',slug:'synthetic-consent'})).status()).toBe(400);
+ const history=await request.get(base+'/history/notice/'+key.slug,{headers:staff});expect((await history.json()).items).toHaveLength(6);
+});
+test('inquiry API: consent, challenge, idempotency, no public read and staff status history',async({request})=>{
+ const path='/api/public/inquiries',data={request_id:crypto.randomUUID(),full_name:'Synthetic Callback API',phone:'9999999971',category:'appointment',consent:true,challenge:'synthetic-ci-challenge'};
+ expect((await request.post(path,{data})).status()).toBe(403);
+ expect((await request.post(path,{headers:pub,data:{...data,consent:false}})).status()).toBe(400);
+ expect((await request.post(path,{headers:pub,data:{...data,medical_notes:'Do not accept clinical notes'}})).status()).toBe(400);
+ expect((await request.post(path,{headers:pub,data:{...data,challenge:'invalid'}})).status()).toBe(403);
+ const r=await request.post(path,{headers:pub,data});expect(r.status()).toBe(201);const receipt=await r.json();expect(Object.keys(receipt).sort()).toEqual(['accepted','reference']);
+ const replay=await request.post(path,{headers:pub,data});expect(replay.status()).toBe(200);expect((await replay.json()).reference).toBe(receipt.reference);
+ expect((await request.post(path,{headers:pub,data:{...data,category:'package'}})).status()).toBe(409);
+ expect((await request.get('/api/website-inquiries')).status()).toBe(401);
+ expect((await request.get(path+'/'+receipt.reference)).status()).not.toBe(200);
+ const list=await request.get('/api/website-inquiries',{headers:staff});const row=(await list.json()).items.find((x:any)=>x.id===receipt.reference);expect(row.status).toBe('new');
+ const change=(version:number,status:string)=>request.post('/api/website-inquiries/'+receipt.reference+'/status',{headers:staff,data:{version,status,reason:'Synthetic inquiry handling'}});
+ expect((await change(0,'contacted')).status()).toBe(200);expect((await change(0,'resolved')).status()).toBe(409);expect((await change(1,'resolved')).status()).toBe(200);expect((await change(2,'contacted')).status()).toBe(409);expect((await change(2,'new')).status()).toBe(200);
+ const history=await request.get('/api/website-inquiries/'+receipt.reference+'/history',{headers:staff});expect((await history.json()).items).toHaveLength(3);
+});
+test('website and staff browser: publish promotion and process a callback without patient account',async({page})=>{
+ await page.goto('/contact');await page.getByLabel('Your name').fill('Synthetic Callback Browser');await page.getByLabel('Callback phone').fill('9999999972');await page.getByLabel('Inquiry category').selectOption('package');await page.locator('#inquiry-consent').check();await page.getByRole('button',{name:'Request callback'}).click();await expect(page.locator('#inquiry-result')).toContainText('Callback requested.');
+ await page.goto('/staff');await page.getByLabel('Development access token').fill('e2e-synthetic-only');await page.getByRole('button',{name:'Open workspace'}).click();await page.locator('.nav').getByRole('button',{name:/Website/}).click();
+ await page.getByRole('button',{name:'New website content'}).click();await page.getByLabel('Content type',{exact:true}).selectOption('promotion');await page.getByLabel('Content slug').fill('synthetic-browser-promotion');await page.getByLabel('Public title').fill('Synthetic promotion browser');await page.getByLabel('Public summary').fill('Synthetic promotion information');await page.getByLabel('Public content (plain text)').fill('Synthetic consultation information only.');await page.getByLabel('Change reason').fill('Synthetic browser draft');await page.getByRole('button',{name:'Save website draft'}).click();await expect(page.getByText('Draft saved. Public website unchanged.')).toBeVisible();
+ await page.getByLabel('Change reason').fill('Synthetic publication review');await page.getByLabel('I reviewed the exact revision', {exact:false}).check();await page.getByRole('button',{name:'Publish selected revision'}).click();await expect(page.getByText('Revision published.')).toBeVisible();
+ const card=page.locator('.patient-feedback').filter({hasText:'Synthetic Callback Browser'});await card.getByRole('button',{name:'Review inquiry'}).click();await page.getByLabel('Operational reason').fill('Synthetic callback completed');await page.getByRole('button',{name:'Save inquiry status'}).click();await expect(page.getByText('Inquiry status updated.')).toBeVisible();
+ await page.goto('/packages');await expect(page.getByRole('link',{name:'Synthetic promotion browser'})).toBeVisible();await page.getByRole('link',{name:'Synthetic promotion browser'}).click();await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic promotion browser');
+});

@@ -27,3 +27,6 @@ See [Website payment and offers](docs/WEBSITE-PART-4.md). Opt-in sandbox only; p
 
 ### Part 5 — private appointment management
 See [No-login appointment management](docs/WEBSITE-PART-5.md). Booking-scoped codes, atomic changes, admin recovery and paid cancellation reconciliation. Preview only.
+
+### Part 6 — unified website administration
+See [Website content and inquiries](docs/WEBSITE-PART-6.md). Staff-only publication, revision history and inquiry triage in the existing workspace. Preview only.

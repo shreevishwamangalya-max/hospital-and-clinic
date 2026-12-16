@@ -4,6 +4,7 @@ import {notifyLive} from './live';
 import {slotEnd,openSlots} from './schedule-slots';
 import {configured} from './cashfree';
 import {paymentEnabled,quote,holdMinutes,expireHolds,checkoutForRequest,checkoutReply,refreshWebsiteCheckout,type CheckoutBindings,type Quote} from './website-payments';
+import {registerInquiryRoutes} from './website-inquiries';
 import {registerManagementRoutes} from './website-management';
 export type PublicBindings=CheckoutBindings&{DB:D1Database;LIVE:DurableObjectNamespace;APP_ENV:string;BOOTSTRAP_HOSPITAL_ID:string;PUBLIC_BOOKING_MODE?:string;TURNSTILE_SITE_KEY?:string;TURNSTILE_SECRET_KEY?:string;ALLOW_SYNTHETIC_TOKEN?:string};
 type Env={Bindings:PublicBindings};
@@ -77,3 +78,4 @@ publicRoutes.post('/bookings',async c=>{
 });
 
 registerManagementRoutes(publicRoutes,rate);
+registerInquiryRoutes(publicRoutes,rate,challenge);
