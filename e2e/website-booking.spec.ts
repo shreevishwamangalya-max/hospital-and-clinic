@@ -49,3 +49,14 @@ test('website browser: reserve available slot then receptionist verifies new pat
  await card.getByLabel('Verification reason').fill('Synthetic patient verified directly');await card.getByLabel('I verified the person and selected the correct record.').check();await card.getByRole('button',{name:'Confirm patient identity'}).click();await expect(card.getByText('Identity review required before check-in.')).toHaveCount(0);
  const items=await list(request,d);expect(items[0].registration_state).toBe('verified');expect((await request.get('/api/patients/'+items[0].patient_id,{headers:staff})).status()).toBe(200);
 });
+
+test('shared split sessions: midday break hidden, afternoon grid restarts, staff and web agree',async({request})=>{
+ const d=await doctor(request,'Synthetic Split Sessions Doctor');
+ const update=await request.put('/api/appointments/doctors/'+d+'/schedule',{headers:staff,data:{day:day(),opens_at:'10:30',closes_at:'20:00',slot_minutes:20,break_start:'13:30',break_end:'16:00',version:1}});expect(update.status()).toBe(200);
+ const times=await slots(request,d);expect(times).toHaveLength(21);
+ const start=(hh:string)=>new Date(day()+'T'+hh+':00+05:30').toISOString();
+ expect(times.map(x=>x.starts_at)).toContain(start('16:00'));expect(times.map(x=>x.starts_at)).not.toContain(start('13:30'));
+ const staffSlots=(await (await request.get('/api/appointments/slots?'+new URLSearchParams({doctor_id:d,day:day()}),{headers:staff})).json()).slots;expect(staffSlots).toEqual(times);
+ expect((await publicBook(request,booking(d,start('14:00'),'Synthetic Break Patient','9999999993'))).status()).toBe(409);
+ expect((await publicBook(request,booking(d,start('16:00'),'Synthetic Evening Patient','9999999992'))).status()).toBe(201);
+});

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type {Identity} from './auth';
+import {validSessions,slotEnd,openSlots} from './schedule-slots';
 import { z } from 'zod';
 type Env={Bindings:{DB:D1Database},Variables:{hospitalId:string;identity:Identity}};
 export const appointmentRoutes=new Hono<Env>();
@@ -15,21 +16,21 @@ const optionalReason=reason.optional().nullable();
 const priority=z.enum(['routine','urgent']);
 const dateTime=z.string().datetime({offset:true});
 const doctorSchema=z.object({name:text,specialty:z.string().trim().max(120).default('')});
-const scheduleSchema=z.object({day:validDay,opens_at:clock,closes_at:clock,slot_minutes:z.number().int().min(5).max(120),closed:z.boolean().default(false),version:z.number().int().min(1).optional()}).refine(v=>v.closed||v.opens_at<v.closes_at,{message:'Closing time must be after opening time'});
+const scheduleSchema=z.object({day:validDay,opens_at:clock,closes_at:clock,slot_minutes:z.number().int().min(5).max(120),closed:z.boolean().default(false),break_start:clock.nullable().optional().default(null),break_end:clock.nullable().optional().default(null),version:z.number().int().min(1).optional()}).refine(validSessions,{message:'Each open session must fit at least one visit, with a valid break'});
 const bookingSchema=z.object({patient_id:key,doctor_id:key,starts_at:dateTime.optional(),kind:z.enum(['scheduled','walk_in']).default('scheduled'),request_id:z.string().uuid(),followup_of:key.optional()}).refine(v=>v.kind==='walk_in'||!!v.starts_at,{message:'Select an available time'});
 const statusSchema=z.object({version:z.number().int().min(1),status:z.enum(['waiting','in_consultation','consultation_done','completed','cancelled','no_show']),reason:optionalReason});
 const prioritySchema=z.object({version:z.number().int().min(1),priority,clinician:optionalReason,reason:optionalReason}).refine(v=>v.priority==='routine'||!!v.clinician&&!!v.reason,{message:'Record the clinician who assessed priority and their reason'});
 const moveSchema=z.object({version:z.number().int().min(1),doctor_id:key,starts_at:dateTime,reason});
-type Day={opens_at:string;closes_at:string;slot_minutes:number;closed:number;version:number};
+type Day={opens_at:string;closes_at:string;slot_minutes:number;closed:number;version:number;break_start:string|null;break_end:string|null};
 type Visit={id:string;patient_id:string;doctor_id:string;doctor_name:string;starts_at:string;ends_at:string;visit_day:string;kind:string;status:string;version:number;request_hash:string|null;queue_day:string|null};
 const join='SELECT a.id,a.patient_id,a.doctor_id,a.doctor_name,a.starts_at,a.ends_at,a.visit_day,a.kind,a.status,a.priority,a.version,a.queue_day,a.token,a.checked_in_at,a.consultation_started_at,a.consultation_finished_at,a.checked_out_at,a.status_reason,a.priority_by,a.priority_reason,a.followup_of,a.booking_source,p.registration_state,(SELECT service_slug FROM website_bookings WHERE appointment_id=a.id AND hospital_id=a.hospital_id) AS requested_service,(SELECT id FROM website_bookings WHERE appointment_id=a.id AND hospital_id=a.hospital_id) AS website_reference,p.full_name AS patient_name,p.mrn FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id';
 const active="status NOT IN ('cancelled','no_show')";
 const doctor=(db:D1Database,h:string,d:string)=>db.prepare('SELECT id,name,active FROM doctors WHERE hospital_id=? AND id=?').bind(h,d).first<{id:string;name:string;active:number}>();
-const schedule=(db:D1Database,h:string,d:string,day:string)=>db.prepare('SELECT opens_at,closes_at,slot_minutes,closed,version FROM doctor_days WHERE hospital_id=? AND doctor_id=? AND day=?').bind(h,d,day).first<Day>();
+const schedule=(db:D1Database,h:string,d:string,day:string)=>db.prepare('SELECT opens_at,closes_at,slot_minutes,closed,version,break_start,break_end FROM doctor_days WHERE hospital_id=? AND doctor_id=? AND day=?').bind(h,d,day).first<Day>();
 const visit=(db:D1Database,h:string,v:string)=>db.prepare('SELECT * FROM appointments WHERE hospital_id=? AND id=?').bind(h,v).first<Visit>();
 const item=(db:D1Database,h:string,v:string)=>db.prepare(join+' WHERE a.hospital_id=? AND a.id=?').bind(h,v).first();
 async function digest(value:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))).map(x=>x.toString(16).padStart(2,'0')).join('')}
-function slotFor(s:Day|null,start:string,day:string){if(!s||s.closed)return null;const begin=+new Date(iso(day,s.opens_at)),finish=+new Date(iso(day,s.closes_at)),ms=+new Date(start),step=s.slot_minutes*60000;return ms>=begin&&ms+step<=finish&&(ms-begin)%step===0?new Date(ms+step).toISOString():null}
+const slotFor=slotEnd;
 const conflictSql="NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND id<>? AND kind='scheduled' AND "+active+" AND (doctor_id=? OR patient_id=?) AND starts_at<? AND ends_at>?)";
 const stillScheduled="EXISTS(SELECT 1 FROM doctor_days s JOIN doctors d ON d.hospital_id=s.hospital_id AND d.id=s.doctor_id WHERE s.hospital_id=? AND s.doctor_id=? AND s.day=? AND s.version=? AND s.closed=0 AND d.active=1)";
 appointmentRoutes.get('/doctors',async c=>c.json({items:(await c.env.DB.prepare('SELECT id,name,specialty,active,public_bookable FROM doctors WHERE hospital_id=? ORDER BY name_key').bind(c.get('hospitalId')).all()).results}));
@@ -56,14 +57,14 @@ appointmentRoutes.put('/doctors/:id/schedule',async c=>{
  if(s.day<dayOf())return c.json({error:'Past schedules cannot be edited'},400);
  if(!s.closed&&(+new Date(iso(s.day,s.closes_at))-+new Date(iso(s.day,s.opens_at)))<s.slot_minutes*60000)return c.json({error:'The working hours must fit at least one appointment'},400);
  const guard="NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND visit_day=? AND kind='scheduled' AND status IN ('booked','waiting','in_consultation','consultation_done'))";
- const values=[h,d,s.day,s.opens_at,s.closes_at,s.slot_minutes,s.closed?1:0];
- let result;if(s.version===undefined){result=await db.prepare('INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes,closed) SELECT ?,?,?,?,?,?,? WHERE '+guard+' ON CONFLICT DO NOTHING').bind(...values,h,d,s.day).run()}
- else{result=await db.prepare('UPDATE doctor_days SET opens_at=?,closes_at=?,slot_minutes=?,closed=?,version=version+1 WHERE hospital_id=? AND doctor_id=? AND day=? AND version=? AND '+guard).bind(s.opens_at,s.closes_at,s.slot_minutes,s.closed?1:0,h,d,s.day,s.version,h,d,s.day).run()}
+ const values=[h,d,s.day,s.opens_at,s.closes_at,s.slot_minutes,s.closed?1:0,s.break_start,s.break_end];
+ let result;if(s.version===undefined){result=await db.prepare('INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes,closed,break_start,break_end) SELECT ?,?,?,?,?,?,?,?,? WHERE '+guard+' ON CONFLICT DO NOTHING').bind(...values,h,d,s.day).run()}
+ else{result=await db.prepare('UPDATE doctor_days SET opens_at=?,closes_at=?,slot_minutes=?,closed=?,break_start=?,break_end=?,version=version+1 WHERE hospital_id=? AND doctor_id=? AND day=? AND version=? AND '+guard).bind(s.opens_at,s.closes_at,s.slot_minutes,s.closed?1:0,s.break_start,s.break_end,h,d,s.day,s.version,h,d,s.day).run()}
  if(!result.meta.changes)return c.json({error:'Schedule changed elsewhere or has active bookings. Reschedule or cancel them before editing hours.'},409);
  return c.json({schedule:await schedule(db,h,d,s.day)});
 });
 appointmentRoutes.post('/doctors/:id/repeat-schedule',async c=>{
- const p=z.object({from_day:validDay,through_day:validDay,weekdays:z.array(z.number().int().min(0).max(6)).min(1).max(7),opens_at:clock,closes_at:clock,slot_minutes:z.number().int().min(5).max(120)}).safeParse(await c.req.json());
+ const p=z.object({from_day:validDay,through_day:validDay,weekdays:z.array(z.number().int().min(0).max(6)).min(1).max(7),opens_at:clock,closes_at:clock,slot_minutes:z.number().int().min(5).max(120),break_start:clock.nullable().optional().default(null),break_end:clock.nullable().optional().default(null)}).refine(validSessions).safeParse(await c.req.json());
  if(!p.success)return c.json({error:'Enter valid dates, weekdays and working hours'},400);
  const s=p.data,h=c.get('hospitalId'),d=c.req.param('id'),db=c.env.DB,doc=await doctor(db,h,d);
  if(!doc||!doc.active)return c.json({error:'Doctor not found'},404);
@@ -73,7 +74,7 @@ appointmentRoutes.post('/doctors/:id/repeat-schedule',async c=>{
  const days:string[]=[];
  for(let t=first;t<=last;t+=86400000){const date=new Date(t);if(s.weekdays.includes(date.getUTCDay()))days.push(date.toISOString().slice(0,10))}
  if(!days.length)return c.json({error:'No selected weekdays in this range'},400);
- const statements=days.map(day=>db.prepare("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes,closed) SELECT ?,?,?,?,?,?,0 WHERE NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND visit_day=? AND kind='scheduled' AND status IN ('booked','waiting','in_consultation','consultation_done')) AND EXISTS(SELECT 1 FROM doctors WHERE hospital_id=? AND id=? AND active=1) ON CONFLICT DO NOTHING").bind(h,d,day,s.opens_at,s.closes_at,s.slot_minutes,h,d,day,h,d));
+ const statements=days.map(day=>db.prepare("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes,closed,break_start,break_end) SELECT ?,?,?,?,?,?,0,?,? WHERE NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND doctor_id=? AND visit_day=? AND kind='scheduled' AND status IN ('booked','waiting','in_consultation','consultation_done')) AND EXISTS(SELECT 1 FROM doctors WHERE hospital_id=? AND id=? AND active=1) ON CONFLICT DO NOTHING").bind(h,d,day,s.opens_at,s.closes_at,s.slot_minutes,s.break_start,s.break_end,h,d,day,h,d));
  const results=await db.batch(statements);return c.json({created:days.filter((_,i)=>results[i].meta.changes>0),skipped:days.filter((_,i)=>!results[i].meta.changes)});
 });
 appointmentRoutes.get('/slots',async c=>{
@@ -81,8 +82,7 @@ appointmentRoutes.get('/slots',async c=>{
  const h=c.get('hospitalId'),db=c.env.DB,doc=await doctor(db,h,d);if(!doc||!doc.active)return c.json({error:'Doctor not available'},404);
  const s=await schedule(db,h,d,day.data);if(!s||s.closed)return c.json({slots:[],message:'Doctor is not scheduled on this date'});
  const busy=(await db.prepare("SELECT starts_at,ends_at FROM appointments WHERE hospital_id=? AND doctor_id=? AND kind='scheduled' AND "+active+" AND starts_at<? AND ends_at>?").bind(h,d,iso(day.data,s.closes_at),iso(day.data,s.opens_at)).all<{starts_at:string;ends_at:string}>()).results;
- const slots=[];const step=s.slot_minutes*60000;
- for(let t=+new Date(iso(day.data,s.opens_at));t+step<=+new Date(iso(day.data,s.closes_at));t+=step){const start=new Date(t).toISOString(),end=new Date(t+step).toISOString();if(t>=Date.now()&&!busy.some(b=>b.starts_at<end&&b.ends_at>start))slots.push({starts_at:start,ends_at:end})}
+ const slots=openSlots(s,day.data,busy,Date.now());
  return c.json({slots,slot_minutes:s.slot_minutes,message:slots.length?'':'No available slots'});
 });
 appointmentRoutes.get('/',async c=>{
