@@ -92,6 +92,7 @@ app.route('/api/documents', documentRoutes);
 // Public site is generated into non-canonical asset paths; serve only through this router.
 const pageHeaders=(response:Response,status=response.status)=>{
  const headers=new Headers(response.headers);headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');
+ headers.set('Permissions-Policy','geolocation=(), microphone=(), camera=(self), payment=()');
  headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
  return new Response(response.body,{status,headers});
 };
