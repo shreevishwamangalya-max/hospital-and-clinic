@@ -12,6 +12,7 @@ import { paymentRoutes, cashfreeWebhook } from './server/payments';
 import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
 import {permits} from './server/permissions';
 import {publicRoutes,type PublicBindings} from './server/public-booking';
+import {websitePaymentAdmin,sweepWebsiteCheckouts,expireHolds} from './server/website-payments';
 export {LiveHub};
 
 type Env={Bindings:AuthBindings & PublicBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
@@ -44,7 +45,7 @@ app.use('/api/*',async(c,next)=>{
  }
  if(i.role!=='test')await audit(c.env.DB,i,allowed?'request':'denied',path,allowed?0:403);
  if(!allowed)return c.json({error:'Permission denied'},403);
- c.set('hospitalId',i.hospital_id);c.set('identity',i);await next();
+ c.set('hospitalId',i.hospital_id);c.set('identity',i);if(path.startsWith('/api/appointments'))await expireHolds(c.env.DB,i.hospital_id);await next();
  if(i.role!=='test')c.executionCtx.waitUntil(audit(c.env.DB,i,'result',path,c.res.status).catch(()=>console.warn('Audit result unavailable')));
  if(method!=='GET'&&c.res.status>=200&&c.res.status<300&&/^\/api\/(prescriptions|pharmacy|appointments|consultations|payments|staff)(\/|$)/.test(path))c.executionCtx.waitUntil(notifyLive(c.env.LIVE,i.hospital_id));
 });
@@ -55,6 +56,7 @@ app.get('/api/live',c=>{
 });
 app.route('/api/staff',staffRoutes);
 app.route('/api/payments',paymentRoutes);
+app.route('/api/website-payments',websitePaymentAdmin);
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
@@ -90,4 +92,4 @@ app.get('*',async c=>{
  const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
  return pageHeaders(missing,404);
 });
-export default app;
+export default {fetch:app.fetch,scheduled(_event:ScheduledController,env:Env['Bindings'],ctx:ExecutionContext){if(env.APP_ENV==='development')ctx.waitUntil(sweepWebsiteCheckouts(env));}};

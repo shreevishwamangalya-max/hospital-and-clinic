@@ -22,6 +22,7 @@
       "bucket_name": "clinic-private-documents"
     }
   ],
+  "triggers": {"crons": ["* * * * *"]},
   "vars": {
     "APP_ENV": "development"
   },

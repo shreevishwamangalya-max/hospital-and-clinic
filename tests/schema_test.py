@@ -139,4 +139,34 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT registration_state FROM patients WHERE id='webp'").fetchone(),('verified',))
         self.assertEqual(self.db.execute("SELECT version FROM appointments WHERE id='weba'").fetchone(),(2,))
 
+    def test_website_payment_hold_and_ledger(self):
+        db=self.db
+        db.execute("INSERT INTO doctors(id,hospital_id,name,name_key,public_bookable) VALUES('paydoc','demo-clinic','Synthetic Pay','synthetic pay',1)")
+        db.execute("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes) VALUES('demo-clinic','paydoc','2031-01-01','09:00','11:00',30)")
+        db.execute("INSERT INTO consultation_tariffs(hospital_id,doctor_id,amount_paise) VALUES('demo-clinic','paydoc',50000)")
+        db.execute("INSERT INTO website_offers(id,hospital_id,code,label,kind,value,starts_at,ends_at,max_uses,automatic,created_by) VALUES('off','demo-clinic','TEST10','Synthetic','percent',10,'2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z',1,0,'synthetic')")
+        def intake(n,start,end):
+            db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name,phone,registration_state) VALUES(?, 'demo-clinic',?,'Synthetic','+919999999999','website_pending')",('p'+n,'MR'+n))
+            db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,booking_source) VALUES(?,'demo-clinic',?,'paydoc','Synthetic Pay',?,?,'2031-01-01','website')",('a'+n,'p'+n,start,end))
+            db.execute("INSERT INTO website_bookings(id,hospital_id,appointment_id,original_patient_id,request_id,request_hash,service_slug) VALUES(?,'demo-clinic',?,?,?,'hash','consultation')",('b'+n,'a'+n,'p'+n,'req'+n))
+        def checkout(n,offer,discount,total):
+            db.execute("INSERT INTO website_checkouts(id,hospital_id,booking_id,appointment_id,request_id,doctor_id,service_slug,customer_key,base_paise,discount_paise,amount_paise,offer_id,expires_at) VALUES(?,'demo-clinic',?,?,?,'paydoc','consultation','customer',50000,?,?,?,'2099-01-01T00:00:00.000Z')",('wb_'+n,'b'+n,'a'+n,'req'+n,discount,total,offer))
+        intake('1','2031-01-01T03:30:00.000Z','2031-01-01T04:00:00.000Z')
+        with self.assertRaises(sqlite3.IntegrityError): checkout('1','off',100,49900)
+        checkout('1','off',5000,45000)
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE appointments SET status='cancelled' WHERE id='a1'")
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_bookings SET review_state='verified',review_patient_id='p1',review_actor='synthetic',review_reason='Verified directly',review_version=1 WHERE id='b1'")
+        intake('2','2031-01-01T04:00:00.000Z','2031-01-01T04:30:00.000Z')
+        with self.assertRaises(sqlite3.IntegrityError): checkout('2','off',5000,45000)
+        db.execute("UPDATE website_checkouts SET state='expired' WHERE id='wb_1'")
+        self.assertEqual(db.execute("SELECT status FROM appointments WHERE id='a1'").fetchone(),('cancelled',))
+        checkout('2','off',5000,45000)
+        db.execute("UPDATE website_checkouts SET state='late_paid',provider_id='late' WHERE id='wb_1'")
+        self.assertEqual(db.execute("SELECT status FROM appointments WHERE id='a1'").fetchone(),('cancelled',))
+        db.execute("UPDATE website_checkouts SET state='paid',provider_id='cf2' WHERE id='wb_2'")
+        db.execute("UPDATE website_bookings SET review_state='verified',review_patient_id='p2',review_actor='synthetic',review_reason='Verified directly',review_version=2 WHERE id='b2'")
+        self.assertEqual(db.execute("SELECT i.amount_paise,r.method,l.state FROM payment_invoices i JOIN payment_receipts r ON r.invoice_id=i.id JOIN payment_links l ON l.id=r.link_id WHERE i.reference_id='a2'").fetchone(),(45000,'cashfree','paid'))
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("INSERT INTO payment_receipts(id,hospital_id,invoice_id,method,amount_paise) VALUES('cash','demo-clinic','wi_wb_2','cash',45000)")
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_checkouts SET amount_paise=100 WHERE id='wb_2'")
+
 if __name__=='__main__': unittest.main()
