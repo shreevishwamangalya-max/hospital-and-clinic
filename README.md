@@ -36,3 +36,6 @@ See [Transactional notifications](docs/WEBSITE-PART-7.md). Opt-in durable outbox
 
 ### Part 8 — search readiness and accessibility
 See [SEO, accessibility and performance](docs/WEBSITE-PART-8.md). Candidate sitemap and metadata, preview indexing gates, responsive assets and automated checks.
+
+### Part 9 — migration and release hardening
+See [Reviewed migration, backup and recovery](docs/WEBSITE-PART-9.md). Offline staging only; production remains blocked.

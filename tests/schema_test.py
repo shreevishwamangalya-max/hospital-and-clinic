@@ -224,4 +224,22 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError): db.execute("INSERT INTO website_inquiry_events(id,hospital_id,inquiry_id,version,status,reason,actor) VALUES('bad','demo-clinic','iq',1,'resolved','Synthetic reason','reception')")
         self.assertEqual(db.execute("SELECT version,status FROM website_inquiry_current WHERE id='iq'").fetchone(),(1,'contacted'))
 
+    def test_hardening_cross_tenant_and_immutable_audit(self):
+        db=self.db
+        db.execute("INSERT INTO hospitals(id,name) VALUES('other-hardening','Synthetic Other')")
+        db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('h-p','demo-clinic','H1','Synthetic H')")
+        db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name) VALUES('h-other','other-hardening','H2','Synthetic Other')")
+        db.execute("INSERT INTO doctors(id,hospital_id,name,name_key) VALUES('h-d','demo-clinic','Synthetic Doctor','synthetic doctor')")
+        db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,status) VALUES('h-a','demo-clinic','h-p','h-d','Synthetic Doctor','2020-01-01T10:00:00.000Z','2020-01-01T10:30:00.000Z','2020-01-01','completed')")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("UPDATE appointments SET patient_id='h-other' WHERE id='h-a'")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("UPDATE patients SET hospital_id='other-hardening' WHERE id='h-p'")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("INSERT INTO pharmacy_orders(id,hospital_id,patient_id,doctor_name) VALUES('h-order','demo-clinic','h-other','Synthetic Doctor')")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("INSERT INTO patient_safety(hospital_id,patient_id,allergy_status,allergy_notes) VALUES('demo-clinic','h-other','unknown','')")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("DELETE FROM audit_events")
+        db.execute("INSERT INTO privacy_review_cases(id,hospital_id,category,reference,created_by) VALUES('h-case','demo-clinic','retention','synthetic-case','admin')")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("INSERT INTO privacy_review_events(id,case_id,hospital_id,version,state,reason,actor) VALUES('h-event','h-case','other-hardening',1,'reviewing','Synthetic reason','admin')")
+        db.execute("INSERT INTO privacy_review_events(id,case_id,hospital_id,version,state,reason,actor) VALUES('h-event','h-case','demo-clinic',1,'reviewing','Synthetic reason','admin')")
+        with self.assertRaises(sqlite3.IntegrityError):db.execute("UPDATE privacy_review_events SET reason='tampered'")
+        self.assertEqual(db.execute("SELECT state,version FROM privacy_review_current WHERE id='h-case'").fetchone(),('reviewing',1))
+
 if __name__=='__main__': unittest.main()

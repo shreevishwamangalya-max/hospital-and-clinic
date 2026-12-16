@@ -16,6 +16,7 @@ jobs:
       - run: npm run build
         id: build
       - run: python3 tests/schema_test.py
+      - run: python3 tests/migration_backup_test.py
       - run: npx playwright install --with-deps chromium
         id: browser
       - run: npm run test:e2e
