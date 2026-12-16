@@ -26,6 +26,10 @@ test('staff security: invite MFA, role restrictions, clinician authorship, revok
  expect((await doctor.get('/api/website-content')).status()).toBe(403);
  expect((await pharm.get('/api/website-content')).status()).toBe(403);
  expect((await reception.get('/api/website-inquiries')).status()).toBe(200);
+ expect((await reception.get('/api/website-notifications')).status()).toBe(200);
+ expect((await doctor.get('/api/website-notifications')).status()).toBe(403);
+ expect((await pharm.get('/api/website-notifications')).status()).toBe(403);
+ expect((await admin.post('/api/website-notifications/sweep',{data:{}})).status()).toBe(403);
  expect((await doctor.get('/api/website-inquiries')).status()).toBe(403);
  expect((await pharm.get('/api/website-inquiries')).status()).toBe(403);
  expect((await reception.get('/api/website-payments/offers')).status()).toBe(403);

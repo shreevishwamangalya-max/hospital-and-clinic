@@ -22,10 +22,11 @@ test('paid website booking: quote, hold, forged webhook, provider verification, 
  const offer={code:'WEB10',label:'Synthetic ten percent',kind:'percent',value:10,service_slug:'consultation',starts_at:new Date(Date.now()-60000).toISOString(),ends_at:new Date(Date.now()+86400000).toISOString(),max_uses:1,automatic:false};
  expect((await request.post('/api/website-payments/offers',{headers:staff,data:offer})).status()).toBe(201);
  const q=await request.get('/api/public/quote?'+new URLSearchParams({doctor_id:doctor,service:'consultation',coupon:'WEB10'}));expect(q.status()).toBe(200);expect((await q.json()).amount_paise).toBe(45000);
- const body={request_id:crypto.randomUUID(),doctor_id:doctor,starts_at:s[0].starts_at,full_name:'Synthetic Paid Website Patient',phone:'9999999997',service:'consultation',consent:true,payment_consent:true,challenge:'synthetic-ci-challenge',coupon:'WEB10',expected_amount_paise:45000};
+ const body={request_id:crypto.randomUUID(),doctor_id:doctor,starts_at:s[0].starts_at,full_name:'Synthetic Paid Website Patient',phone:'9999999997',service:'consultation',consent:true,payment_consent:true,notification:{channel:'sms',consent:true},challenge:'synthetic-ci-challenge',coupon:'WEB10',expected_amount_paise:45000};
  const book=(data:unknown)=>request.post('/api/public/bookings',{headers:pub,data});
  expect((await book({...body,expected_amount_paise:100})).status()).toBe(409);
- const result=await book(body);expect(result.status()).toBe(201);const held=await result.json();expect(held.accepted).toBe(false);expect(held.payment_state).toBe('pending');expect(held.checkout_url).toContain('payments-test.cashfree.com');
+ const result=await book(body);expect(result.status()).toBe(201);const held=await result.json();expect(held.accepted).toBe(false);expect(held.payment_state).toBe('pending');
+ const noticeJobs=async()=>((await (await request.get('/api/website-notifications',{headers:staff})).json()).items as any[]).filter(x=>x.booking_id===held.reference);expect(await noticeJobs()).toHaveLength(0);expect(held.checkout_url).toContain('payments-test.cashfree.com');
  const id=new URL(held.checkout_url).pathname.split('/').at(-1)!;
  expect((await (await book(body)).json()).reference).toBe(held.reference);
  expect((await book({...body,request_id:crypto.randomUUID(),starts_at:s[1].starts_at})).status()).toBe(409);
@@ -40,6 +41,7 @@ test('paid website booking: quote, hold, forged webhook, provider verification, 
  await provider(request,id,{link_status:'PAID',link_amount_paid:450});
  expect((await webhook(request,id)).status()).toBe(200);expect((await webhook(request,id)).status()).toBe(200);
  expect((await (await status()).json()).payment_state).toBe('paid');
+ expect((await noticeJobs()).map(x=>x.event).sort()).toEqual(['confirmed','payment','reminder']);
  visit=(await appts()).find((x:any)=>x.website_reference===held.reference);expect(visit.website_payment_state).toBe('paid');expect((await review(visit)).status()).toBe(200);
  const ledger=(await (await request.get('/api/payments/consultation/'+visit.id,{headers:staff})).json());expect(ledger.receipt.method).toBe('cashfree');expect(ledger.receipt.amount_paise).toBe(45000);
  expect((await request.post('/api/payments/invoices/'+ledger.invoice.id+'/cash',{headers:staff,data:{confirmed:true}})).status()).toBe(409);

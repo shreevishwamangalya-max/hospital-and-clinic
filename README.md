@@ -30,3 +30,6 @@ See [No-login appointment management](docs/WEBSITE-PART-5.md). Booking-scoped co
 
 ### Part 6 — unified website administration
 See [Website content and inquiries](docs/WEBSITE-PART-6.md). Staff-only publication, revision history and inquiry triage in the existing workspace. Preview only.
+
+### Part 7 — communications
+See [Transactional notifications](docs/WEBSITE-PART-7.md). Opt-in durable outbox, reminder and provider adapters; external delivery disabled unless controlled preview configured.
