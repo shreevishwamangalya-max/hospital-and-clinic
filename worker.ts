@@ -12,6 +12,8 @@ import { paymentRoutes, cashfreeWebhook } from './server/payments';
 import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
 import {permits} from './server/permissions';
 import {publicRoutes,type PublicBindings} from './server/public-booking';
+import {hardeningAdmin,purgeTransientSecurityData} from './server/release-hardening';
+import {previewAllowed,scheduledAllowed,publicRouteAllowed,type ReleaseBindings} from './server/release-policy';
 import {seoAdmin,applySeo,robotsResponse,sitemapResponse,type SeoBindings} from './server/website-seo';
 import {notificationAdmin,notificationWebhooks,sweepNotifications} from './server/website-notifications';
 import {websiteContentAdmin,renderManagedPage} from './server/website-content';
@@ -20,7 +22,7 @@ import {websiteManagementAdmin} from './server/website-management';
 import {websitePaymentAdmin,sweepWebsiteCheckouts,expireHolds} from './server/website-payments';
 export {LiveHub};
 
-type Env={Bindings:AuthBindings & PublicBindings & SeoBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
+type Env={Bindings:AuthBindings & PublicBindings & SeoBindings & ReleaseBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
 const app=new Hono<Env>();
 const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
@@ -28,6 +30,17 @@ async function sha(v:string){const x=await crypto.subtle.digest('SHA-256',new Te
 const compare=(a:string,b:string)=>{let difference=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)difference|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return difference===0};
 const regularLimit=bodyLimit({maxSize:2500000,onError:c=>c.json({error:'Request too large'},413)});
 const documentLimit=bodyLimit({maxSize:11000000,onError:c=>c.json({error:'PDF exceeds upload limit'},413)});
+app.use('*',async(c,next)=>{
+ c.header('X-Content-Type-Options','nosniff');c.header('Referrer-Policy','no-referrer');c.header('X-Frame-Options','DENY');c.header('Permissions-Policy','geolocation=(), microphone=(), camera=(self), payment=()');
+ if(new URL(c.req.url).protocol==='https:')c.header('Strict-Transport-Security','max-age=31536000');
+ await next();
+});
+app.use('/api/*',async(c,next)=>{
+ c.header('Cache-Control','no-store');c.header('X-Robots-Tag','noindex, nofollow, noarchive');c.header('Cross-Origin-Resource-Policy','same-origin');
+ if(!previewAllowed(c.env,c.req.url))return c.json({error:'Clinic API disabled outside approved development preview'},503);
+ if(c.req.path.startsWith('/api/public/')&&!publicRouteAllowed(c.req.path,c.req.method))return c.json({error:'Public operation not found'},404);
+ await next();
+});
 app.use('/api/*',(c,next)=>c.req.method==='POST'&&/^\/api\/documents\/patients\/[^/]+$/.test(c.req.path)?documentLimit(c,next):regularLimit(c,next));
 app.use('/api/*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('X-Robots-Tag','noindex, nofollow, noarchive');await next()});
 app.post('/api/cashfree/webhook',cashfreeWebhook);
@@ -68,6 +81,7 @@ app.route('/api/website-content',websiteContentAdmin);
 app.route('/api/website-inquiries',websiteInquiryAdmin);
 app.route('/api/website-notifications',notificationAdmin);
 app.route('/api/website-seo',seoAdmin);
+app.route('/api/release-hardening',hardeningAdmin);
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
@@ -84,6 +98,9 @@ const pageHeaders=(response:Response,status=response.status)=>{
 app.get('/staff',async c=>{
  const upstream=await c.env.ASSETS.fetch(new Request(new URL('/index.html',c.req.url),{method:'GET'}));
  const headers=new Headers(upstream.headers);headers.set('Cache-Control','private, no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');
+ const u=new URL(c.req.url),socket=(u.protocol==='https:'?'wss:':'ws:')+'//'+u.host;
+ headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' "+socket+"; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+ headers.set('Cross-Origin-Resource-Policy','same-origin');
  return new Response(upstream.body,{status:upstream.status,headers});
 });
 app.get('/staff/',c=>c.redirect('/staff',308));
@@ -109,4 +126,4 @@ app.get('*',async c=>{
  const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
  return pageHeaders(missing,404);
 });
-export default {fetch:app.fetch,scheduled(_event:ScheduledController,env:Env['Bindings'],ctx:ExecutionContext){if(env.APP_ENV==='development')ctx.waitUntil((async()=>{try{await sweepWebsiteCheckouts(env)}finally{await sweepNotifications(env)}})());}};
+export default {fetch:app.fetch,scheduled(_event:ScheduledController,env:Env['Bindings'],ctx:ExecutionContext){if(scheduledAllowed(env))ctx.waitUntil((async()=>{try{await sweepWebsiteCheckouts(env)}finally{try{await sweepNotifications(env)}finally{await purgeTransientSecurityData(env.DB)}}})());}};

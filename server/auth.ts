@@ -1,5 +1,6 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
+import {loopback} from './release-policy';
 export type Role='admin'|'reception'|'doctor'|'pharmacist'|'test';
 export type Identity={id:string;hospital_id:string;username:string;display_name:string;role:Role;doctor_id:string|null;doctor_name:string|null;session_id?:string};
 export type AuthBindings={DB:D1Database;APP_ENV:string;BOOTSTRAP_HOSPITAL_ID:string;AUTH_TOKEN_HASH?:string;ALLOW_SYNTHETIC_TOKEN?:string;STAFF_MFA_KEY?:string;LIVE:DurableObjectNamespace};
@@ -36,17 +37,17 @@ export async function authenticate<E extends Env>(c:Context<E>):Promise<Identity
  if(!allowed(c.env))return null;const u=new URL(c.req.url);if(u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))return null;
  const raw=cookieValue(c);
  if(raw&&/^[a-f0-9]{64}$/.test(raw)&&mfaReady(c.env)){
- const hash=await sha(raw),t=now();const i=await c.env.DB.prepare("SELECT a.id,a.hospital_id,a.username,a.display_name,a.role,a.doctor_id,d.name AS doctor_name,s.id AS session_id FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id AND a.hospital_id=s.hospital_id LEFT JOIN doctors d ON d.id=a.doctor_id AND d.hospital_id=a.hospital_id WHERE s.id=? AND s.revoked=0 AND s.expires>? AND s.last_seen>? AND a.state='active' AND (a.role<>'doctor' OR d.active=1)").bind(hash,t,t-1800).first<Identity>();if(i)return i;
+ const hash=await sha(raw),t=now();const i=await c.env.DB.prepare("SELECT a.id,a.hospital_id,a.username,a.display_name,a.role,a.doctor_id,d.name AS doctor_name,s.id AS session_id FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id AND a.hospital_id=s.hospital_id LEFT JOIN doctors d ON d.id=a.doctor_id AND d.hospital_id=a.hospital_id WHERE s.id=? AND s.hospital_id=? AND s.revoked=0 AND s.expires>? AND s.last_seen>? AND a.state='active' AND (a.role<>'doctor' OR d.active=1)").bind(hash,c.env.BOOTSTRAP_HOSPITAL_ID,t,t-1800).first<Identity>();if(i)return i;
  return null;
  }
- if(!syntheticEnabled(c.env))return null;
+ if(!syntheticEnabled(c.env)||!loopback(c.req.url))return null;
  let bearer=c.req.header('Authorization')?.match(/^Bearer (.+)$/)?.[1];
  if(c.req.path==='/api/live'){const p=c.req.header('Sec-WebSocket-Protocol')?.split(',').map(v=>v.trim()).find(v=>v.startsWith('auth.'));try{if(p)bearer=new TextDecoder().decode(Uint8Array.from(atob(p.slice(5).replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0)))}catch{return null}}
  if(!bearer||bearer.length>512||!compare(await sha(bearer),c.env.AUTH_TOKEN_HASH!))return null;
  const h=c.env.BOOTSTRAP_HOSPITAL_ID;if(!await c.env.DB.prepare('SELECT id FROM hospitals WHERE id=?').bind(h).first())return null;
  return {id:'development-bootstrap',hospital_id:h,username:'synthetic',display_name:'Synthetic test access',role:'test',doctor_id:null,doctor_name:null};
 }
-authRoutes.get('/config',c=>c.json({staff:mfaReady(c.env),synthetic:syntheticEnabled(c.env)}));
+authRoutes.get('/config',c=>c.json({staff:mfaReady(c.env),synthetic:syntheticEnabled(c.env)&&loopback(c.req.url)}));
 authRoutes.get('/me',async c=>{const i=await authenticate(c);return i?c.json({identity:publicIdentity(i)}):c.json({error:'Sign in required'},401)});
 authRoutes.post('/enroll',async c=>{
  if(!mfaReady(c.env)||!sameOrigin(c))return c.json({error:'Staff enrollment unavailable'},403);
