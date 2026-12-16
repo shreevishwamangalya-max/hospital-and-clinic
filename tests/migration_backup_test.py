@@ -82,17 +82,17 @@ class MigrationBackup(unittest.TestCase):
         restored=self.root/'restored';r=b.restore(sealed,restored);self.assertEqual(r['revoked_sessions'],1);self.assertFalse(r['production_activation'])
         self.assertEqual((restored/'objects/demo-clinic/doc.gz').read_bytes(),raw)
         with closing(sqlite3.connect(restored/'database.sqlite')) as db:self.assertEqual(db.execute('SELECT revoked FROM staff_sessions').fetchone(),(1,));m.check(db)
-        with self.assertRaises(m.Blocked):b.restore(sealed,restored)
+        with self.assertRaises(b.m.Blocked):b.restore(sealed,restored)
     def test_backup_tamper_wrong_key_and_missing_object(self):
         out,root,obj,raw=self.fixture_objects();sealed=self.root/'sealed.clinic';b.create(out,root,sealed)
         tampered=self.root/'tamper.clinic';data=bytearray(sealed.read_bytes());data[-1]^=1;tampered.write_bytes(data)
-        with self.assertRaises(m.Blocked):b.restore(tampered,self.root/'bad')
+        with self.assertRaises(b.m.Blocked):b.restore(tampered,self.root/'bad')
         os.environ['CLINIC_BACKUP_KEY']='8b'*32
-        with self.assertRaises(m.Blocked):b.restore(sealed,self.root/'wrong-key')
+        with self.assertRaises(b.m.Blocked):b.restore(sealed,self.root/'wrong-key')
         self.assertFalse((self.root/'wrong-key').exists());obj.unlink()
-        with self.assertRaises(m.Blocked):b.create(out,root,self.root/'missing.clinic')
+        with self.assertRaises(b.m.Blocked):b.create(out,root,self.root/'missing.clinic')
         obj.write_bytes(b'corrupt')
-        with self.assertRaises(m.Blocked):b.create(out,root,self.root/'corrupt.clinic')
+        with self.assertRaises(b.m.Blocked):b.create(out,root,self.root/'corrupt.clinic')
     def test_owner_only_files_and_symlinks(self):
         self.src.chmod(0o644)
         with self.assertRaises(m.Blocked):m.plan(self.src,self.db)
