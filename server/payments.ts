@@ -1,7 +1,8 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import {notifyLive} from './live';
-type Bindings={DB:D1Database;LIVE:DurableObjectNamespace;APP_ENV:string;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string};
+import {configured,provider,providerRaw,paise,safeUrl,type Bindings,type Provider} from './cashfree';
+import {verifyWebsiteLink} from './website-payments';
 type Env={Bindings:Bindings;Variables:{hospitalId:string}};
 export const paymentRoutes=new Hono<Env>();
 const uuid=()=>crypto.randomUUID(),kind=z.enum(['consultation','pharmacy']),id=z.string().min(1).max(100);
@@ -14,20 +15,7 @@ async function snapshot(db:D1Database,i:Invoice){
  const l=await openLink(db,i.id),r=await receipt(db,i.id),cash=i.kind==='pharmacy'?await db.prepare('SELECT id,amount_paise,created_at FROM pharmacy_cash_receipts WHERE hospital_id=? AND sale_id=?').bind(i.hospital_id,i.reference_id).first():null;
  return {invoice:{id:i.id,kind:i.kind,reference_id:i.reference_id,amount_paise:i.amount_paise},link:l?{id:l.id,state:l.state,url:l.state==='pending'?l.url:null}:null,receipt:r|| (cash?{...cash,method:'cash'}:null)};
 }
-function configured(e:Bindings){return e.APP_ENV==='development'&&e.CASHFREE_MODE==='sandbox'&&!!e.CASHFREE_CLIENT_ID&&!!e.CASHFREE_CLIENT_SECRET&&!!e.PUBLIC_BASE_URL&&/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(e.PUBLIC_BASE_URL)}
-const providerSchema=z.object({link_id:z.string(),cf_link_id:z.union([z.string(),z.number()]),link_currency:z.literal('INR'),link_amount:z.number(),link_amount_paid:z.number(),link_status:z.string(),link_url:z.string().optional()});
-type Provider=z.infer<typeof providerSchema>;
-function paise(n:number){const v=Math.round(n*100);if(!Number.isSafeInteger(v)||Math.abs(n*100-v)>.00001||v<0)throw Error('Provider amount invalid');return v}
-async function providerRaw(e:Bindings,path:string,body?:object,requestId?:string):Promise<unknown>{
- if(!configured(e))throw Error('Cashfree sandbox not configured');
- const base=e.CASHFREE_TEST_MOCK==='local-ci-only'&&e.CASHFREE_CLIENT_SECRET==='synthetic-ci-secret'?'http://127.0.0.1:8791/pg':'https://sandbox.cashfree.com/pg';
- const r=await fetch(base+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-api-version':'2025-01-01','x-client-id':e.CASHFREE_CLIENT_ID!,'x-client-secret':e.CASHFREE_CLIENT_SECRET!,...(requestId?{'x-idempotency-key':requestId}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
- if(!r.ok)throw Error('Cashfree request not confirmed; retry or verify the existing link');
- return await r.json();
-}
-async function provider(e:Bindings,path:string,body?:object,requestId?:string):Promise<Provider>{return providerSchema.parse(await providerRaw(e,path,body,requestId))}
 function check(i:Invoice,l:Link,p:Provider){if(p.link_id!==l.id||paise(p.link_amount)!==i.amount_paise||l.provider_id&&l.provider_id!==String(p.cf_link_id))throw Error('Provider reference or amount mismatch; manual reconciliation required')}
-function safeUrl(url:string|undefined){if(!url)return null;const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||!['payments-test.cashfree.com','payments.cashfree.com'].includes(u.hostname))throw Error('Unexpected payment URL');return u.href}
 async function reconcile(e:Bindings,i:Invoice,l:Link,p:Provider){
  const db=e.DB;let amount:number;try{check(i,l,p);amount=paise(p.link_amount_paid)}catch(e){if(l.state==='pending'||l.state==='review'){await db.prepare("UPDATE payment_links SET state='review',url=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND state IN ('pending','review')").bind(l.id).run();await db.prepare('INSERT INTO payment_exceptions(id,hospital_id,link_id,reason) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(uuid(),i.hospital_id,l.id,'Provider reference or amount mismatch; manual reconciliation required').run()}throw e}
  if(l.state==='paid')return;
@@ -151,7 +139,8 @@ export async function cashfreeWebhook(c:Context<Env>){
  if(!/^\d{10,13}$/.test(stamp)||!sig||raw.length>100000)return c.json({error:'Invalid signature'},401);
  try{const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(e.CASHFREE_CLIENT_SECRET!),{name:'HMAC',hash:'SHA-256'},false,['verify']);const ok=await crypto.subtle.verify('HMAC',key,Uint8Array.from(atob(sig),x=>x.charCodeAt(0)),new TextEncoder().encode(stamp+raw));if(!ok)return c.json({error:'Invalid signature'},401)}catch{return c.json({error:'Invalid signature'},401)}
  let data;try{data=JSON.parse(raw)}catch{return c.json({error:'Invalid payload'},400)}
- const linkId=data?.data?.link_id??data?.data?.link?.link_id??data?.link_id;if(typeof linkId!=='string'||!/^cl_[a-f0-9]{32}$/.test(linkId))return c.json({ignored:true});
+ const linkId=data?.data?.link_id??data?.data?.link?.link_id??data?.link_id;if(typeof linkId!=='string'||! /^(?:cl|wb)_[a-f0-9]{32}$/.test(linkId))return c.json({ignored:true});
+ if(linkId.startsWith('wb_')){try{await verifyWebsiteLink(e,linkId);return c.json({ok:true})}catch{return c.json({error:'Verification unavailable'},503)}}
  const l=await e.DB.prepare('SELECT * FROM payment_links WHERE id=?').bind(linkId).first<Link>();if(!l)return c.json({ignored:true});
  const i=await invoice(e.DB,l.hospital_id,l.invoice_id);if(!i)return c.json({ignored:true});
  if(l.state==='paid')return c.json({ok:true});
