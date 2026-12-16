@@ -12,6 +12,8 @@ import { paymentRoutes, cashfreeWebhook } from './server/payments';
 import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
 import {permits} from './server/permissions';
 import {publicRoutes,type PublicBindings} from './server/public-booking';
+import {websiteContentAdmin,renderManagedPage} from './server/website-content';
+import {websiteInquiryAdmin} from './server/website-inquiries';
 import {websiteManagementAdmin} from './server/website-management';
 import {websitePaymentAdmin,sweepWebsiteCheckouts,expireHolds} from './server/website-payments';
 export {LiveHub};
@@ -59,6 +61,8 @@ app.route('/api/staff',staffRoutes);
 app.route('/api/payments',paymentRoutes);
 app.route('/api/website-payments',websitePaymentAdmin);
 app.route('/api/website-management',websiteManagementAdmin);
+app.route('/api/website-content',websiteContentAdmin);
+app.route('/api/website-inquiries',websiteInquiryAdmin);
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
@@ -89,7 +93,8 @@ app.get('*',async c=>{
  const safe=/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(path);
  if(safe&&!path.startsWith('/api/')&&!path.startsWith('/staff/')&&!path.startsWith('/site-pages/')){
   const key=path==='/'?'home':path.slice(1);const result=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/'+key+'.html',c.req.url),{method:'GET'}));
-  if(result.status===200)return pageHeaders(result);
+  const managed=await renderManagedPage(c.env,c.req.raw,path,result.status===200?result:null);
+  if(managed)return pageHeaders(managed);
  }
  const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
  return pageHeaders(missing,404);

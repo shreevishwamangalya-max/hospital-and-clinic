@@ -4,11 +4,14 @@ import {notifyLive} from './live';
 import {slotEnd,openSlots} from './schedule-slots';
 import {configured} from './cashfree';
 import {paymentEnabled,quote,holdMinutes,expireHolds,checkoutForRequest,checkoutReply,refreshWebsiteCheckout,type CheckoutBindings,type Quote} from './website-payments';
+import {registerInquiryRoutes} from './website-inquiries';
 import {registerManagementRoutes} from './website-management';
 export type PublicBindings=CheckoutBindings&{DB:D1Database;LIVE:DurableObjectNamespace;APP_ENV:string;BOOTSTRAP_HOSPITAL_ID:string;PUBLIC_BOOKING_MODE?:string;TURNSTILE_SITE_KEY?:string;TURNSTILE_SECRET_KEY?:string;ALLOW_SYNTHETIC_TOKEN?:string};
 type Env={Bindings:PublicBindings};
 export const publicRoutes=new Hono<Env>();
 const services=new Set(["consultation","abhyanga","snehan","swedana","padabhyanga","pizhichil","basti","pinda-sweda","valuka-pottali-sweda","janu-basti","kati-basti","manya-basti","uttar-basti","prushta-basti","hridaya-basti","shirodhara","raktamokshana","agni-karma","vaman","dhoopan","bandha","netratarpan","nasya","karnapuran","yoni-dhawan","gandush","virechan","dry-cupping","detox-rejuvenation","stress-relief","joint-care","womens-wellness"]);
+const catalogueChanges=async(db:D1Database,h:string)=>(await db.prepare("SELECT slug,visibility,title FROM website_content_public WHERE hospital_id=? AND kind IN ('treatment','package') ORDER BY slug LIMIT 501").bind(h).all<{slug:string;visibility:string;title:string|null}>()).results.filter(x=>services.has(x.slug)&&x.slug!=='consultation');
+const withdrawn=async(db:D1Database,h:string,service:string)=>service!=='consultation'&&!!await db.prepare("SELECT slug FROM website_content_public WHERE hospital_id=? AND slug=? AND kind IN ('treatment','package') AND visibility='withdraw'").bind(h,service).first();
 const dayOf=(d=new Date())=>new Date(+d+330*60000).toISOString().slice(0,10);
 const time=(day:string,t:string)=>new Date(day+'T'+t+':00+05:30').toISOString();
 const validDay=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d=>{const x=new Date(d+'T00:00:00Z');return !isNaN(+x)&&x.toISOString().slice(0,10)===d&&d>=dayOf()&&d<=dayOf(new Date(Date.now()+60*86400000))});
@@ -22,7 +25,7 @@ const schedule=(db:D1Database,h:string,d:string,day:string)=>db.prepare('SELECT 
 async function rate(c:Context<Env>,key:string,limit:number){const bucket=await hex((c.env.TURNSTILE_SECRET_KEY||'synthetic-ci-only')+':'+c.env.BOOTSTRAP_HOSPITAL_ID+':website:'+key),window=Math.floor(Date.now()/900000);const r=await c.env.DB.prepare('INSERT INTO website_rate_limits(bucket,window,attempts) VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN window=excluded.window THEN attempts+1 ELSE 1 END,window=excluded.window RETURNING attempts').bind(bucket,window).first<{attempts:number}>();return !!r&&r.attempts<=limit}
 async function challenge(c:Context<Env>,token:string|undefined){if(localTest(c))return token==='synthetic-ci-challenge';if(!token)return false;try{const data=new URLSearchParams({secret:c.env.TURNSTILE_SECRET_KEY!,response:token});const ip=c.req.header('CF-Connecting-IP');if(ip)data.set('remoteip',ip);const r=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:data,signal:AbortSignal.timeout(8000)});const v=await r.json() as {success?:boolean;hostname?:string;action?:string};return r.ok&&v.success===true&&v.hostname===new URL(c.req.url).hostname&&v.action==='website_booking'}catch{return false}}
 publicRoutes.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');if(!enabled(c))return c.json({error:'Online booking is not enabled in this preview. Contact reception.'},503);await next()});
-publicRoutes.get('/booking-config',async c=>{const h=c.env.BOOTSTRAP_HOSPITAL_ID,db=c.env.DB;const doctors=(await db.prepare('SELECT id,name,specialty FROM doctors WHERE hospital_id=? AND active=1 AND public_bookable=1 ORDER BY name LIMIT 50').bind(h).all()).results;return c.json({doctors,min_day:dayOf(),max_day:dayOf(new Date(Date.now()+60*86400000)),site_key:localTest(c)?null:c.env.TURNSTILE_SITE_KEY,synthetic:localTest(c),payment_mode:paymentEnabled(c.env)?'sandbox':'off'})});
+publicRoutes.get('/booking-config',async c=>{const h=c.env.BOOTSTRAP_HOSPITAL_ID,db=c.env.DB;const doctors=(await db.prepare('SELECT id,name,specialty FROM doctors WHERE hospital_id=? AND active=1 AND public_bookable=1 ORDER BY name LIMIT 50').bind(h).all()).results;const catalogue=await catalogueChanges(db,h);return c.json({doctors,catalogue,min_day:dayOf(),max_day:dayOf(new Date(Date.now()+60*86400000)),site_key:localTest(c)?null:c.env.TURNSTILE_SITE_KEY,synthetic:localTest(c),payment_mode:paymentEnabled(c.env)?'sandbox':'off'})});
 publicRoutes.get('/slots',async c=>{
  const d=z.string().min(1).max(100).safeParse(c.req.query('doctor_id')),day=validDay.safeParse(c.req.query('day'));if(!d.success||!day.success)return c.json({error:'Choose a doctor and a date within 60 days'},400);
  const db=c.env.DB,h=c.env.BOOTSTRAP_HOSPITAL_ID;await expireHolds(db,h);const s=await schedule(db,h,d.data,day.data);if(!s)return c.json({slots:[]});
@@ -33,6 +36,7 @@ publicRoutes.get('/quote',async c=>{
  if(!paymentEnabled(c.env)||!configured(c.env))return c.json({error:'Online payment is not enabled'},503);
  const p=z.object({doctor_id:z.string().min(1).max(100),service:z.string().refine(s=>services.has(s)),coupon:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{0,32}$/).default(''),skip_auto:z.enum(['true','false']).default('false')}).safeParse({doctor_id:c.req.query('doctor_id'),service:c.req.query('service'),coupon:c.req.query('coupon'),skip_auto:c.req.query('skip_auto')});
  if(!p.success)return c.json({error:'Invalid quote request'},400);
+ if(await withdrawn(c.env.DB,c.env.BOOTSTRAP_HOSPITAL_ID,p.data.service))return c.json({error:'This service is not available for new bookings'},409);
  if(!await rate(c,'quote:'+ (c.req.header('CF-Connecting-IP')||'local'),120))return c.json({error:'Too many requests'},429);
  await expireHolds(c.env.DB,c.env.BOOTSTRAP_HOSPITAL_ID);
  try{const q=await quote(c.env.DB,c.env.BOOTSTRAP_HOSPITAL_ID,p.data.doctor_id,p.data.service,p.data.coupon,undefined,p.data.skip_auto==='true');return c.json({base_paise:q.base_paise,discount_paise:q.discount_paise,amount_paise:q.amount_paise,offer_label:q.offer_label})}catch(e){return c.json({error:(e as Error).message},409)}
@@ -53,6 +57,7 @@ publicRoutes.post('/bookings',async c=>{
  const prior=()=>db.prepare('SELECT id,request_hash FROM website_bookings WHERE hospital_id=? AND request_id=?').bind(h,v.request_id).first<{id:string;request_hash:string}>();
  const reply=async(r:{id:string;request_hash:string})=>{if(r.request_hash!==fingerprint)return c.json({error:'Booking request already used'},409);const x=await checkoutForRequest(db,h,v.request_id);return x?c.json(checkoutReply(await refreshWebsiteCheckout(c.env,x))):c.json({reference:r.id,accepted:true,replayed:true})};
  const old=await prior();if(old)return reply(old);
+ if(await withdrawn(db,h,v.service))return c.json({error:'This service is not available for new bookings'},409);
  const ip=c.req.header('CF-Connecting-IP')||'local';if(!await rate(c,'ip:'+ip,localTest(c)?100:15)||!await rate(c,'phone:'+v.phone,localTest(c)?30:5))return c.json({error:'Too many attempts. Please contact reception.'},429);
  if(!await challenge(c,v.challenge))return c.json({error:'Verification failed. Please try the security check again.'},403);
  if(!validDay.safeParse(day).success||+new Date(start)<=Date.now()+60000)return c.json({error:'Choose a future appointment'},409);
@@ -77,3 +82,4 @@ publicRoutes.post('/bookings',async c=>{
 });
 
 registerManagementRoutes(publicRoutes,rate);
+registerInquiryRoutes(publicRoutes,rate,challenge);

@@ -20,6 +20,16 @@ test('staff security: invite MFA, role restrictions, clinician authorship, revok
  expect((await enroll(pharm,'synthetic-pharmacy',p.invite)).status()).toBe(200);
  expect((await reception.get('/api/patients')).status()).toBe(200);
  expect((await reception.get('/api/staff')).status()).toBe(403);
+ expect((await admin.get('/api/website-content')).status()).toBe(200);
+ expect((await reception.get('/api/website-content')).status()).toBe(403);
+ expect((await reception.post('/api/website-content/publish',{data:{}})).status()).toBe(403);
+ expect((await doctor.get('/api/website-content')).status()).toBe(403);
+ expect((await pharm.get('/api/website-content')).status()).toBe(403);
+ expect((await reception.get('/api/website-inquiries')).status()).toBe(200);
+ expect((await doctor.get('/api/website-inquiries')).status()).toBe(403);
+ expect((await pharm.get('/api/website-inquiries')).status()).toBe(403);
+ expect((await reception.get('/api/website-payments/offers')).status()).toBe(403);
+ expect((await admin.post('/api/website-content/draft',{headers:{Origin:'https://wrong.example'},data:{}})).status()).toBe(403);
  expect((await reception.get('/api/payments/paid-invoices')).status()).toBe(403);
  expect((await admin.get('/api/payments/paid-invoices')).status()).toBe(200);
  expect((await reception.post('/api/auth/activity',{data:{}})).status()).toBe(200);

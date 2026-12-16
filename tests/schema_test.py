@@ -208,4 +208,20 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT reconciliation_state FROM website_cancel_summary WHERE booking_id='mb'").fetchone(),('manual_recorded',))
         with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_cancel_cases SET manual_reason='changed' WHERE booking_id='mb'")
 
+    def test_website_admin_content_and_inquiry_integrity(self):
+        db=self.db
+        db.execute("INSERT INTO website_content_events(id,hospital_id,kind,slug,version,operation,title,summary,body,reason,actor) VALUES('cd','demo-clinic','notice','synthetic',1,'draft','Synthetic notice','Synthetic summary','Synthetic body','Synthetic reason','admin')")
+        self.assertEqual(db.execute("SELECT count(*) FROM website_content_public").fetchone(),(0,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO website_content_events(id,hospital_id,kind,slug,version,operation,revision,reason,actor) VALUES('bad','demo-clinic','notice','synthetic',2,'publish',99,'Synthetic reason','admin')")
+        db.execute("INSERT INTO website_content_events(id,hospital_id,kind,slug,version,operation,revision,reason,actor) VALUES('cp','demo-clinic','notice','synthetic',2,'publish',1,'Synthetic reason','admin')")
+        self.assertEqual(db.execute("SELECT visibility,title,revision FROM website_content_public").fetchone(),('publish','Synthetic notice',1))
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("UPDATE website_content_events SET title='Edited' WHERE id='cd'")
+        db.execute("INSERT INTO website_content_events(id,hospital_id,kind,slug,version,operation,reason,actor) VALUES('cw','demo-clinic','notice','synthetic',3,'withdraw','Synthetic reason','admin')")
+        self.assertEqual(db.execute("SELECT visibility,title FROM website_content_public").fetchone(),('withdraw',None))
+        db.execute("INSERT INTO website_inquiries(id,hospital_id,request_id,request_hash,full_name,phone,category,consent) VALUES('iq','demo-clinic','req','digest','Synthetic','+919999999999','general',1)")
+        db.execute("INSERT INTO website_inquiry_events(id,hospital_id,inquiry_id,version,status,reason,actor) VALUES('ie','demo-clinic','iq',1,'contacted','Synthetic reason','reception')")
+        with self.assertRaises(sqlite3.IntegrityError): db.execute("INSERT INTO website_inquiry_events(id,hospital_id,inquiry_id,version,status,reason,actor) VALUES('bad','demo-clinic','iq',1,'resolved','Synthetic reason','reception')")
+        self.assertEqual(db.execute("SELECT version,status FROM website_inquiry_current WHERE id='iq'").fetchone(),(1,'contacted'))
+
 if __name__=='__main__': unittest.main()
