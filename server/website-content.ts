@@ -1,7 +1,8 @@
 import {Hono} from 'hono';
 import {z} from 'zod';
+import {releaseApproved,type SeoBindings} from './website-seo';
 import type {Identity} from './auth';
-type Bindings={DB:D1Database;ASSETS:Fetcher;BOOTSTRAP_HOSPITAL_ID:string;APP_ENV:string};
+type Bindings=SeoBindings;
 type Env={Bindings:Bindings;Variables:{hospitalId:string;identity:Identity}};
 export const websiteContentAdmin=new Hono<Env>();
 const kind=z.enum(['treatment','package','article','notice','promotion','testimonial']);
@@ -52,7 +53,7 @@ websiteContentAdmin.get('/history/:kind/:slug',async c=>{
 });
 // Server-rendered, escaped publication only. Static original pages remain unchanged unless explicitly overridden.
 export async function renderManagedPage(env:Bindings,request:Request,path:string,upstream:Response|null):Promise<Response|null>{
- if(env.APP_ENV!=='development'||!env.BOOTSTRAP_HOSPITAL_ID)return upstream;
+ if((env.APP_ENV!=='development'&&!releaseApproved(env,request.url))||!env.BOOTSTRAP_HOSPITAL_ID)return upstream;
  if(!upstream&&!path.startsWith('/updates/'))return null;
  const rows=await publicRows(env);if(!rows.length)return upstream;
  const originals=await baseline(env,request.url),originalKeys=new Set(originals.map(key)),map=new Map(rows.map(x=>[key(x),x]));
@@ -65,7 +66,7 @@ export async function renderManagedPage(env:Bindings,request:Request,path:string
  if(!upstream)return null;
  let rewriter=new HTMLRewriter();
  if(selected?.visibility==='publish'){
-  rewriter=rewriter.on('main',{element(el){el.setInnerContent(full(selected,originalKeys.has(key(selected))),{html:true})}}).on('title',{element(el){el.setInnerContent(selected.title+' | Shree Vishwa Mangalya')}}).on('meta[name="description"]',{element(el){el.setAttribute('content',selected.summary)}}).on('meta[property="og:title"]',{element(el){el.setAttribute('content',selected.title)}}).on('meta[property="og:description"]',{element(el){el.setAttribute('content',selected.summary)}}).on('link[rel="canonical"]',{element(el){el.setAttribute('href',new URL(path,'https://shreevishwamangalyaayurveda.com').href)}}).on('meta[property="og:url"]',{element(el){el.setAttribute('content',new URL(path,'https://shreevishwamangalyaayurveda.com').href)}});
+  rewriter=rewriter.on('main',{element(el){el.setInnerContent(full(selected,originalKeys.has(key(selected))),{html:true})}}).on('title',{element(el){el.setInnerContent(selected.title+' | Shree Vishwa Mangalya')}}).on('meta[name="description"]',{element(el){el.setAttribute('content',selected.summary)}}).on('meta[property="og:title"]',{element(el){el.setAttribute('content',selected.title)}}).on('meta[property="og:description"]',{element(el){el.setAttribute('content',selected.summary)}}).on('meta[name="twitter:title"]',{element(el){el.setAttribute('content',selected.title)}}).on('meta[name="twitter:description"]',{element(el){el.setAttribute('content',selected.summary)}}).on('link[rel="canonical"]',{element(el){el.setAttribute('href',new URL(path,'https://shreevishwamangalyaayurveda.com').href)}}).on('meta[property="og:url"]',{element(el){el.setAttribute('content',new URL(path,'https://shreevishwamangalyaayurveda.com').href)}});
  }else{
   rewriter=rewriter.on('[data-cms-key]',{element(el){const v=map.get(el.getAttribute('data-cms-key')||'');if(!v)return;if(v.visibility==='withdraw')el.remove();else el.replace(card(v,true,el.getAttribute('data-category')||'all'),{html:true})}});
   const banners=(path==='/'||path==='/appointment')?rows.filter(v=>v.visibility==='publish'&&(v.kind==='notice'||v.kind==='promotion')):[];

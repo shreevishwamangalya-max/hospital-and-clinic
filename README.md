@@ -33,3 +33,6 @@ See [Website content and inquiries](docs/WEBSITE-PART-6.md). Staff-only publicat
 
 ### Part 7 — communications
 See [Transactional notifications](docs/WEBSITE-PART-7.md). Opt-in durable outbox, reminder and provider adapters; external delivery disabled unless controlled preview configured.
+
+### Part 8 — search readiness and accessibility
+See [SEO, accessibility and performance](docs/WEBSITE-PART-8.md). Candidate sitemap and metadata, preview indexing gates, responsive assets and automated checks.

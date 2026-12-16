@@ -1,8 +1,9 @@
 'use strict';
+document.documentElement.classList.add('js');
 const privateCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const codeHash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,'0')).join('');
 const toggle=document.querySelector('.menu-toggle'),nav=document.querySelector('#navigation');
-if(toggle&&nav){const close=()=>{toggle.setAttribute('aria-expanded','false');nav.classList.remove('open')};toggle.addEventListener('click',()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));nav.classList.toggle('open',open)});document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();toggle.focus()}});nav.addEventListener('click',e=>{if(e.target.closest('a'))close()})}
+if(toggle&&nav){const close=()=>{toggle.setAttribute('aria-expanded','false');nav.classList.remove('open')};toggle.addEventListener('click',()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));nav.classList.toggle('open',open)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){close();toggle.focus()}});nav.addEventListener('click',e=>{if(e.target.closest('a'))close()});document.addEventListener('click',e=>{if(toggle.getAttribute('aria-expanded')==='true'&&!nav.contains(e.target)&&!toggle.contains(e.target))close()})}
 const search=document.getElementById('search'),category=document.getElementById('category'),items=[...document.querySelectorAll('[data-filter]')],count=document.getElementById('result-count'),empty=document.getElementById('no-results');
 function filter(){const q=(search?.value||'').trim().toLowerCase(),c=category?.value||'all';let n=0;for(const el of items){const shown=(c==='all'||el.dataset.category===c)&&(!q||el.dataset.filter.includes(q));el.hidden=!shown;if(shown)n++}if(count)count.textContent=n+' results';if(empty)empty.hidden=n!==0}
 search?.addEventListener('input',filter);category?.addEventListener('change',filter);

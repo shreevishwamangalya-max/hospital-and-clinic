@@ -12,6 +12,7 @@ import { paymentRoutes, cashfreeWebhook } from './server/payments';
 import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
 import {permits} from './server/permissions';
 import {publicRoutes,type PublicBindings} from './server/public-booking';
+import {seoAdmin,applySeo,robotsResponse,sitemapResponse,type SeoBindings} from './server/website-seo';
 import {notificationAdmin,notificationWebhooks,sweepNotifications} from './server/website-notifications';
 import {websiteContentAdmin,renderManagedPage} from './server/website-content';
 import {websiteInquiryAdmin} from './server/website-inquiries';
@@ -19,7 +20,7 @@ import {websiteManagementAdmin} from './server/website-management';
 import {websitePaymentAdmin,sweepWebsiteCheckouts,expireHolds} from './server/website-payments';
 export {LiveHub};
 
-type Env={Bindings:AuthBindings & PublicBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
+type Env={Bindings:AuthBindings & PublicBindings & SeoBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
 const app=new Hono<Env>();
 const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
@@ -66,6 +67,7 @@ app.route('/api/website-management',websiteManagementAdmin);
 app.route('/api/website-content',websiteContentAdmin);
 app.route('/api/website-inquiries',websiteInquiryAdmin);
 app.route('/api/website-notifications',notificationAdmin);
+app.route('/api/website-seo',seoAdmin);
 app.route('/api/patients', patientRoutes);
 app.route('/api/appointments', appointmentRoutes);
 app.route('/api/consultations', consultationRoutes);
@@ -88,16 +90,21 @@ app.get('/staff/',c=>c.redirect('/staff',308));
 app.get('/index.html',c=>c.redirect('/staff',308));
 app.get('/admin',c=>c.redirect('/staff',308));
 app.get('/admin/*',c=>c.redirect('/staff',308));
-app.get('/robots.txt',c=>new Response('User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}}));
+app.get('/robots.txt',c=>robotsResponse(c.env,c.req.url));
+app.get('/sitemap.xml',c=>sitemapResponse(c.env,c.req.url));
 app.get('*',async c=>{
  const path=c.req.path;
- if(/^\/(?:assets|pdf-assets|site-media)\//.test(path)||path==='/site.css'||path==='/site.js')return c.env.ASSETS.fetch(c.req.raw);
+ if(/^\/(?:assets|pdf-assets|site-media)\//.test(path)||path==='/site.css'||path==='/site.js'){
+  const asset=await c.env.ASSETS.fetch(c.req.raw),headers=new Headers(asset.headers);
+  headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex');headers.set('Cache-Control',asset.ok?(/^\/assets\/[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{6,}\.[a-zA-Z0-9]+$/.test(path)?'public, max-age=31536000, immutable':'public, max-age=86400, must-revalidate'):'no-store');
+  return new Response(asset.body,{status:asset.status,headers});
+ }
  if(path.length>1&&path.endsWith('/'))return c.redirect(path.slice(0,-1),308);
  const safe=/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(path);
  if(safe&&!path.startsWith('/api/')&&!path.startsWith('/staff/')&&!path.startsWith('/site-pages/')){
   const key=path==='/'?'home':path.slice(1);const result=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/'+key+'.html',c.req.url),{method:'GET'}));
   const managed=await renderManagedPage(c.env,c.req.raw,path,result.status===200?result:null);
-  if(managed)return pageHeaders(managed);
+  if(managed)return applySeo(c.env,c.req.url,path,pageHeaders(managed));
  }
  const missing=await c.env.ASSETS.fetch(new Request(new URL('/site-pages/404.html',c.req.url),{method:'GET'}));
  return pageHeaders(missing,404);
