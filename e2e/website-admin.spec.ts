@@ -46,3 +46,18 @@ test('website and staff browser: publish promotion and process a callback withou
  const card=page.locator('.patient-feedback').filter({hasText:'Synthetic Callback Browser'});await card.getByRole('button',{name:'Review inquiry'}).click();await page.getByLabel('Operational reason').fill('Synthetic callback completed');await page.getByRole('button',{name:'Save inquiry status'}).click();await expect(page.getByText('Inquiry status updated.')).toBeVisible();
  await page.goto('/packages');await expect(page.getByRole('link',{name:'Synthetic promotion browser'})).toBeVisible();await page.getByRole('link',{name:'Synthetic promotion browser'}).click();await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic promotion browser');
 });
+
+test('withdrawn original catalogue entry is hidden from booking, restored by publishing',async({request})=>{
+ const base='/api/website-content',post=(path:string,data:unknown)=>request.post(base+path,{headers:staff,data});
+ const originals=(await (await request.get(base,{headers:staff})).json()).items,entry=originals.find((x:any)=>x.kind==='treatment'&&x.slug==='snehan');
+ const key={kind:entry.kind,slug:entry.slug},draft={...key,version:0,title:entry.title,summary:entry.summary,body:entry.body,reason:'Synthetic original content test'};
+ expect((await post('/draft',draft)).status()).toBe(201);
+ expect((await post('/publish',{...key,version:1,revision:1,reason:'Synthetic review',confirmed:true,reviewed:true})).status()).toBe(200);
+ expect((await request.get('/treatments/snehan')).status()).toBe(200);
+ expect((await post('/withdraw',{...key,version:2,reason:'Synthetic withdrawal',confirmed:true})).status()).toBe(200);
+ expect((await request.get('/treatments/snehan')).status()).toBe(404);
+ const cfg=await (await request.get('/api/public/booking-config')).json();expect(cfg.catalogue).toContainEqual({slug:'snehan',visibility:'withdraw',title:null});
+ const denied=await request.post('/api/public/bookings',{headers:pub,data:{request_id:crypto.randomUUID(),doctor_id:'fixture-doctor',starts_at:new Date(Date.now()+86400000).toISOString(),full_name:'Synthetic withdrawn service',phone:'9999999973',service:'snehan',consent:true,challenge:'synthetic-ci-challenge'}});expect(denied.status()).toBe(409);expect((await denied.json()).error).toContain('not available');
+ expect((await post('/publish',{...key,version:3,revision:1,reason:'Synthetic restoration',confirmed:true,reviewed:true})).status()).toBe(200);
+ expect((await request.get('/treatments/snehan')).status()).toBe(200);
+});
