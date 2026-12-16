@@ -19,3 +19,5 @@ See [ten-part integration plan](docs/WEBSITE-MERGE-10-PARTS.md). The staff works
 
 ### Public website preview (Part 2)
 Run the normal build. Root and original public paths serve prerendered website pages; staff use `/staff`. See [Part 2](docs/WEBSITE-PART-2.md). Online booking is not enabled yet.
+
+Public appointment preview: see [Website booking](docs/WEBSITE-BOOKING.md). No customer login or access to medical records.

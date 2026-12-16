@@ -11,9 +11,10 @@ import { LiveHub, notifyLive } from './server/live';
 import { paymentRoutes, cashfreeWebhook } from './server/payments';
 import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type AuthBindings} from './server/auth';
 import {permits} from './server/permissions';
+import {publicRoutes,type PublicBindings} from './server/public-booking';
 export {LiveHub};
 
-type Env={Bindings:AuthBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
+type Env={Bindings:AuthBindings & PublicBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
 const app=new Hono<Env>();
 const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
@@ -25,6 +26,8 @@ app.use('/api/*',(c,next)=>c.req.method==='POST'&&/^\/api\/documents\/patients\/
 app.use('/api/*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next()});
 app.post('/api/cashfree/webhook',cashfreeWebhook);
 app.route('/api/auth',authRoutes);
+app.use('/api/public/*',bodyLimit({maxSize:12000,onError:c=>c.json({error:'Request too large'},413)}));
+app.route('/api/public',publicRoutes);
 app.use('/api/*',async(c,next)=>{
  c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');
  if(c.env.APP_ENV!=='development')return c.json({error:'Production release disabled'},503);
@@ -62,7 +65,7 @@ app.route('/api/documents', documentRoutes);
 // Public site is generated into non-canonical asset paths; serve only through this router.
 const pageHeaders=(response:Response,status=response.status)=>{
  const headers=new Headers(response.headers);headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow, noarchive');headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','strict-origin-when-cross-origin');headers.set('X-Frame-Options','DENY');
- headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+ headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
  return new Response(response.body,{status,headers});
 };
 app.get('/staff',async c=>{

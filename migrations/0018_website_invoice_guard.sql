@@ -1,0 +1,1 @@
+CREATE TRIGGER website_invoice_identity_guard BEFORE INSERT ON payment_invoices WHEN NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=NEW.hospital_id AND id=NEW.patient_id AND registration_state='verified') BEGIN SELECT RAISE(ABORT,'verify identity before invoicing'); END;

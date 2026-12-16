@@ -1,0 +1,32 @@
+-- Website bookings share the existing staff appointment calendar.
+ALTER TABLE doctors ADD COLUMN public_bookable INTEGER NOT NULL DEFAULT 0 CHECK(public_bookable IN (0,1));
+ALTER TABLE patients ADD COLUMN registration_state TEXT NOT NULL DEFAULT 'verified' CHECK(registration_state IN ('verified','website_pending','superseded'));
+ALTER TABLE patients ADD COLUMN superseded_by TEXT REFERENCES patients(id);
+ALTER TABLE appointments ADD COLUMN booking_source TEXT NOT NULL DEFAULT 'staff' CHECK(booking_source IN ('staff','website'));
+CREATE TABLE website_bookings(
+ id TEXT PRIMARY KEY,hospital_id TEXT NOT NULL REFERENCES hospitals(id),appointment_id TEXT NOT NULL UNIQUE REFERENCES appointments(id),original_patient_id TEXT NOT NULL UNIQUE REFERENCES patients(id),request_id TEXT NOT NULL,request_hash TEXT NOT NULL,service_slug TEXT NOT NULL,review_state TEXT NOT NULL DEFAULT 'pending' CHECK(review_state IN ('pending','verified','linked')),review_patient_id TEXT REFERENCES patients(id),review_actor TEXT,review_reason TEXT,review_version INTEGER,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(hospital_id,request_id)
+);
+CREATE INDEX website_booking_review ON website_bookings(hospital_id,review_state,created_at);
+CREATE TABLE website_rate_limits(bucket TEXT PRIMARY KEY,window INTEGER NOT NULL,attempts INTEGER NOT NULL);
+CREATE TRIGGER website_slot_guard BEFORE INSERT ON appointments WHEN NEW.booking_source='website' AND (
+ NEW.kind<>'scheduled' OR NEW.status<>'booked' OR NEW.starts_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') OR NOT EXISTS(
+ SELECT 1 FROM doctor_days s JOIN doctors d ON d.id=s.doctor_id AND d.hospital_id=s.hospital_id
+ WHERE s.hospital_id=NEW.hospital_id AND s.doctor_id=NEW.doctor_id AND s.day=NEW.visit_day AND s.closed=0 AND d.active=1 AND d.public_bookable=1
+ AND strftime('%s',NEW.starts_at)>=strftime('%s',s.day||'T'||s.opens_at||':00+05:30')
+ AND strftime('%s',NEW.ends_at)<=strftime('%s',s.day||'T'||s.closes_at||':00+05:30')
+ AND strftime('%s',NEW.ends_at)-strftime('%s',NEW.starts_at)=s.slot_minutes*60
+ AND (strftime('%s',NEW.starts_at)-strftime('%s',s.day||'T'||s.opens_at||':00+05:30'))%(s.slot_minutes*60)=0)
+ OR EXISTS(SELECT 1 FROM appointments a WHERE a.hospital_id=NEW.hospital_id AND a.doctor_id=NEW.doctor_id AND a.kind='scheduled' AND a.status NOT IN ('cancelled','no_show') AND a.starts_at<NEW.ends_at AND a.ends_at>NEW.starts_at)
+ OR NOT EXISTS(SELECT 1 FROM patients p WHERE p.id=NEW.patient_id AND p.hospital_id=NEW.hospital_id AND p.registration_state='website_pending')
+) BEGIN SELECT RAISE(ABORT,'website slot unavailable'); END;
+CREATE TRIGGER website_intake_guard BEFORE INSERT ON website_bookings WHEN NOT EXISTS(SELECT 1 FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id WHERE a.id=NEW.appointment_id AND a.hospital_id=NEW.hospital_id AND a.patient_id=NEW.original_patient_id AND a.booking_source='website' AND p.registration_state='website_pending') BEGIN SELECT RAISE(ABORT,'website identity mismatch'); END;
+CREATE TRIGGER website_review_guard BEFORE UPDATE ON website_bookings WHEN OLD.review_state<>'pending' OR NEW.review_state NOT IN ('verified','linked') OR NEW.id<>OLD.id OR NEW.appointment_id<>OLD.appointment_id OR NEW.original_patient_id<>OLD.original_patient_id OR NEW.hospital_id<>OLD.hospital_id OR NEW.request_id<>OLD.request_id OR NEW.request_hash<>OLD.request_hash OR NEW.service_slug<>OLD.service_slug OR NEW.review_actor IS NULL OR NEW.review_reason IS NULL OR length(NEW.review_reason)<3 OR NOT EXISTS(SELECT 1 FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id WHERE a.id=OLD.appointment_id AND a.hospital_id=OLD.hospital_id AND a.patient_id=OLD.original_patient_id AND a.status='booked' AND a.version=NEW.review_version AND p.registration_state='website_pending') OR (NEW.review_state='verified' AND NEW.review_patient_id IS NOT OLD.original_patient_id) OR (NEW.review_state='linked' AND (NEW.review_patient_id IS OLD.original_patient_id OR NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=OLD.hospital_id AND id=NEW.review_patient_id AND registration_state='verified') OR EXISTS(SELECT 1 FROM appointments a JOIN appointments current ON current.id=OLD.appointment_id AND current.hospital_id=a.hospital_id WHERE a.hospital_id=OLD.hospital_id AND a.patient_id=NEW.review_patient_id AND a.id<>current.id AND a.kind='scheduled' AND a.status NOT IN ('cancelled','no_show') AND a.starts_at<current.ends_at AND a.ends_at>current.starts_at))) BEGIN SELECT RAISE(ABORT,'website identity review conflict'); END;
+CREATE TRIGGER website_review_apply AFTER UPDATE ON website_bookings BEGIN
+ UPDATE patients SET registration_state=CASE WHEN NEW.review_state='linked' THEN 'superseded' ELSE 'verified' END,superseded_by=CASE WHEN NEW.review_state='linked' THEN NEW.review_patient_id ELSE NULL END,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=NEW.hospital_id AND id=NEW.original_patient_id;
+ UPDATE appointments SET patient_id=NEW.review_patient_id,version=version+1 WHERE hospital_id=NEW.hospital_id AND id=NEW.appointment_id;
+ INSERT INTO audit_events(id,hospital_id,actor,operation,entity_type,entity_id) VALUES(lower(hex(randomblob(16))),NEW.hospital_id,NEW.review_actor,'website.identity.'||NEW.review_state,'appointment',NEW.appointment_id);
+END;
+CREATE TRIGGER website_checkin_guard BEFORE UPDATE OF status ON appointments WHEN NEW.status IN ('waiting','in_consultation') AND NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=NEW.hospital_id AND id=NEW.patient_id AND registration_state='verified') BEGIN SELECT RAISE(ABORT,'verify patient before check-in'); END;
+CREATE TRIGGER website_staff_booking_guard BEFORE INSERT ON appointments WHEN NEW.booking_source='staff' AND NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=NEW.hospital_id AND id=NEW.patient_id AND registration_state='verified') BEGIN SELECT RAISE(ABORT,'verify patient before booking'); END;
+CREATE TRIGGER website_encounter_guard BEFORE INSERT ON encounters WHEN NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=NEW.hospital_id AND id=NEW.patient_id AND registration_state='verified') BEGIN SELECT RAISE(ABORT,'verify patient before consultation'); END;
+CREATE TRIGGER website_document_guard BEFORE INSERT ON documents WHEN NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=NEW.hospital_id AND id=NEW.patient_id AND registration_state='verified') BEGIN SELECT RAISE(ABORT,'verify patient before document upload'); END;

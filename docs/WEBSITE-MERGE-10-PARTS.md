@@ -26,3 +26,6 @@ Import verified fallback content into website/source without executing it or pub
 
 ## Part 2 implementation
 Public site prerendered at build, root now public, staff moved to /staff and clinic regression tests updated. See WEBSITE-PART-2.md for asset transfer limitations, preview booking and content review gates.
+
+## Part 3 implementation
+See WEBSITE-BOOKING.md. Shared public reservation, availability, doctor opt-in, provisional patient identity review and Turnstile integration implemented in development. Real provider acceptance and production release remain blocked.

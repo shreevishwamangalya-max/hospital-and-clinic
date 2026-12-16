@@ -18,13 +18,11 @@ test('desktop website: navigation, catalog filtering, detail content and origina
  await expect(page.getByRole('link',{name:'Instagram'}).first()).toHaveAttribute('href','https://www.instagram.com/shree_vishwamangalya_ayurved/');
  await expect(page.getByRole('link',{name:'YouTube'}).first()).toHaveAttribute('href','https://youtube.com/@shreevishwamangalyaayurved6239');
 });
-test('mobile website: responsive menu and no-login preference form with no false booking',async({page})=>{
+test('mobile website: responsive menu and no-login booking entry',async({page})=>{
  await page.setViewportSize({width:375,height:812});await page.goto('/');await expect(page.getByRole('button',{name:/Menu/})).toBeVisible();
- await page.getByRole('button',{name:/Menu/}).click();await expect(page.getByRole('navigation')).toBeVisible();await page.getByRole('navigation').getByRole('link',{name:'Book now'}).click();
- await expect(page.getByRole('heading',{level:1})).toHaveText('Schedule your consultation');
- const today=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);await page.getByLabel('Preferred date').fill(today);await page.getByLabel('Preferred time').selectOption('Morning');
- let writes=0;page.on('request',r=>{if(r.method()==='POST')writes++});await page.getByRole('button',{name:'Prepare appointment inquiry'}).click();await expect(page.getByText('Preference prepared. Nothing has been booked or sent.')).toBeVisible();await expect(page.getByRole('link',{name:'Open WhatsApp inquiry'})).toHaveAttribute('href',/https:\/\/wa\.me\/919702402183\?text=/);
- expect(writes).toBe(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.getByRole('button',{name:/Menu/}).click();await page.getByRole('navigation').getByRole('link',{name:'Book now'}).click();
+ await expect(page.getByRole('heading',{level:1})).toHaveText('Schedule your consultation');await expect(page.getByLabel('Preferred date')).toBeVisible();await expect(page.getByLabel('Full name')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  await page.goto('/staff');await expect(page.getByRole('button',{name:'Staff sign in'})).toBeVisible();
 });
 test('website media and knowledge pages: locally served doctor/logo, blog, locations and gallery',async({page,request})=>{

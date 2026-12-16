@@ -22,7 +22,7 @@ const prioritySchema=z.object({version:z.number().int().min(1),priority,clinicia
 const moveSchema=z.object({version:z.number().int().min(1),doctor_id:key,starts_at:dateTime,reason});
 type Day={opens_at:string;closes_at:string;slot_minutes:number;closed:number;version:number};
 type Visit={id:string;patient_id:string;doctor_id:string;doctor_name:string;starts_at:string;ends_at:string;visit_day:string;kind:string;status:string;version:number;request_hash:string|null;queue_day:string|null};
-const join='SELECT a.id,a.patient_id,a.doctor_id,a.doctor_name,a.starts_at,a.ends_at,a.visit_day,a.kind,a.status,a.priority,a.version,a.queue_day,a.token,a.checked_in_at,a.consultation_started_at,a.consultation_finished_at,a.checked_out_at,a.status_reason,a.priority_by,a.priority_reason,a.followup_of,p.full_name AS patient_name,p.mrn FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id';
+const join='SELECT a.id,a.patient_id,a.doctor_id,a.doctor_name,a.starts_at,a.ends_at,a.visit_day,a.kind,a.status,a.priority,a.version,a.queue_day,a.token,a.checked_in_at,a.consultation_started_at,a.consultation_finished_at,a.checked_out_at,a.status_reason,a.priority_by,a.priority_reason,a.followup_of,a.booking_source,p.registration_state,(SELECT service_slug FROM website_bookings WHERE appointment_id=a.id AND hospital_id=a.hospital_id) AS requested_service,(SELECT id FROM website_bookings WHERE appointment_id=a.id AND hospital_id=a.hospital_id) AS website_reference,p.full_name AS patient_name,p.mrn FROM appointments a JOIN patients p ON p.id=a.patient_id AND p.hospital_id=a.hospital_id';
 const active="status NOT IN ('cancelled','no_show')";
 const doctor=(db:D1Database,h:string,d:string)=>db.prepare('SELECT id,name,active FROM doctors WHERE hospital_id=? AND id=?').bind(h,d).first<{id:string;name:string;active:number}>();
 const schedule=(db:D1Database,h:string,d:string,day:string)=>db.prepare('SELECT opens_at,closes_at,slot_minutes,closed,version FROM doctor_days WHERE hospital_id=? AND doctor_id=? AND day=?').bind(h,d,day).first<Day>();
@@ -32,8 +32,23 @@ async function digest(value:unknown){return Array.from(new Uint8Array(await cryp
 function slotFor(s:Day|null,start:string,day:string){if(!s||s.closed)return null;const begin=+new Date(iso(day,s.opens_at)),finish=+new Date(iso(day,s.closes_at)),ms=+new Date(start),step=s.slot_minutes*60000;return ms>=begin&&ms+step<=finish&&(ms-begin)%step===0?new Date(ms+step).toISOString():null}
 const conflictSql="NOT EXISTS(SELECT 1 FROM appointments WHERE hospital_id=? AND id<>? AND kind='scheduled' AND "+active+" AND (doctor_id=? OR patient_id=?) AND starts_at<? AND ends_at>?)";
 const stillScheduled="EXISTS(SELECT 1 FROM doctor_days s JOIN doctors d ON d.hospital_id=s.hospital_id AND d.id=s.doctor_id WHERE s.hospital_id=? AND s.doctor_id=? AND s.day=? AND s.version=? AND s.closed=0 AND d.active=1)";
-appointmentRoutes.get('/doctors',async c=>c.json({items:(await c.env.DB.prepare('SELECT id,name,specialty,active FROM doctors WHERE hospital_id=? ORDER BY name_key').bind(c.get('hospitalId')).all()).results}));
+appointmentRoutes.get('/doctors',async c=>c.json({items:(await c.env.DB.prepare('SELECT id,name,specialty,active,public_bookable FROM doctors WHERE hospital_id=? ORDER BY name_key').bind(c.get('hospitalId')).all()).results}));
 appointmentRoutes.post('/doctors',async c=>{const p=doctorSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:'Enter a doctor name'},400);const d=id(),h=c.get('hospitalId'),name=p.data.name.replace(/\s+/g,' ');const r=await c.env.DB.prepare('INSERT INTO doctors(id,hospital_id,name,name_key,specialty) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING').bind(d,h,name,name.toLocaleLowerCase('en-IN'),p.data.specialty).run();return r.meta.changes?c.json({id:d,name,specialty:p.data.specialty,active:1},201):c.json({error:'A doctor with this name already exists'},409)});
+appointmentRoutes.put('/doctors/:id/public-booking',async c=>{const p=z.object({enabled:z.boolean()}).safeParse(await c.req.json());if(!p.success)return c.json({error:'Invalid setting'},400);const r=await c.env.DB.prepare('UPDATE doctors SET public_bookable=? WHERE hospital_id=? AND id=? AND active=1').bind(p.data.enabled?1:0,c.get('hospitalId'),c.req.param('id')).run();return r.meta.changes?c.json({ok:true}):c.json({error:'Doctor not found'},404)});
+appointmentRoutes.get('/:id/website-review',async c=>{
+ if(!['admin','reception','test'].includes(c.get('identity')?.role))return c.json({error:'Permission denied'},403);
+ const h=c.get('hospitalId'),db=c.env.DB,v=c.req.param('id');const x=await db.prepare("SELECT w.id,w.service_slug,w.review_state,p.id AS original_patient_id,p.full_name,p.phone,p.name_key,p.phone_key,a.version,a.status FROM website_bookings w JOIN appointments a ON a.id=w.appointment_id AND a.hospital_id=w.hospital_id JOIN patients p ON p.id=w.original_patient_id AND p.hospital_id=w.hospital_id WHERE w.hospital_id=? AND w.appointment_id=?").bind(h,v).first<{id:string;service_slug:string;review_state:string;original_patient_id:string;full_name:string;phone:string;name_key:string;phone_key:string;version:number;status:string}>();if(!x)return c.json({error:'Website booking not found'},404);
+ const matches=(await db.prepare("SELECT id,mrn,full_name,phone FROM patients WHERE hospital_id=? AND registration_state='verified' AND (name_key=? OR (phone_key<>'' AND phone_key=?)) ORDER BY full_name LIMIT 20").bind(h,x.name_key,x.phone_key).all()).results;
+ return c.json({booking:{id:x.id,service_slug:x.service_slug,review_state:x.review_state,full_name:x.full_name,phone:x.phone,version:x.version,status:x.status},matches});
+});
+appointmentRoutes.post('/:id/website-review',async c=>{
+ if(!['admin','reception','test'].includes(c.get('identity')?.role))return c.json({error:'Permission denied'},403);
+ const p=z.object({version:z.number().int().min(1),existing_patient_id:z.string().min(1).max(100).nullable(),confirmed:z.literal(true),reason:z.string().trim().min(3).max(300)}).safeParse(await c.req.json());if(!p.success)return c.json({error:'Confirm patient identity and record a reason'},400);
+ const h=c.get('hospitalId'),db=c.env.DB,v=c.req.param('id'),x=p.data;
+ const row=await db.prepare("SELECT original_patient_id FROM website_bookings WHERE hospital_id=? AND appointment_id=? AND review_state='pending'").bind(h,v).first<{original_patient_id:string}>();if(!row)return c.json({error:'Booking already reviewed or unavailable'},409);
+ try{const r=await db.prepare("UPDATE website_bookings SET review_state=?,review_patient_id=?,review_actor=?,review_reason=?,review_version=?,reviewed_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND appointment_id=? AND review_state='pending'").bind(x.existing_patient_id?'linked':'verified',x.existing_patient_id||row.original_patient_id,c.get('identity').id,x.reason,x.version,h,v).run();if(!r.meta.changes)return c.json({error:'Booking changed'},409)}catch{return c.json({error:'Identity review conflict. Reload and verify the selected patient.'},409)}
+ return c.json({appointment:await item(db,h,v)});
+});
 appointmentRoutes.get('/doctors/:id/schedule',async c=>{const day=validDay.safeParse(c.req.query('day'));if(!day.success)return c.json({error:'Choose a date'},400);const h=c.get('hospitalId'),d=c.req.param('id');if(!await doctor(c.env.DB,h,d))return c.json({error:'Doctor not found'},404);return c.json({schedule:await schedule(c.env.DB,h,d,day.data)})});
 appointmentRoutes.put('/doctors/:id/schedule',async c=>{
  const p=scheduleSchema.safeParse(await c.req.json());if(!p.success)return c.json({error:p.error.issues[0].message},400);
@@ -83,7 +98,7 @@ appointmentRoutes.post('/',async c=>{
  const v=p.data,h=c.get('hospitalId'),db=c.env.DB,hash=await digest(v);
  const replay=async()=>db.prepare('SELECT id,request_hash FROM appointments WHERE hospital_id=? AND request_id=?').bind(h,v.request_id).first<{id:string;request_hash:string}>();
  const prev=await replay();if(prev)return prev.request_hash===hash?c.json({id:prev.id,appointment:await item(db,h,prev.id),replayed:true}):c.json({error:'Booking request already used'},409);
- if(!await db.prepare('SELECT id FROM patients WHERE hospital_id=? AND id=?').bind(h,v.patient_id).first())return c.json({error:'Patient not found'},404);
+ if(!await db.prepare("SELECT id FROM patients WHERE hospital_id=? AND id=? AND registration_state='verified'").bind(h,v.patient_id).first())return c.json({error:'Patient not found'},404);
  const doc=await doctor(db,h,v.doctor_id);if(!doc||!doc.active)return c.json({error:'Doctor not available'},404);
  if(v.followup_of){const old=await visit(db,h,v.followup_of);if(!old||old.patient_id!==v.patient_id||old.status!=='completed')return c.json({error:'Follow-up must refer to a completed visit for this patient'},400)}
  const newId=id(),now=new Date().toISOString();
@@ -123,6 +138,7 @@ appointmentRoutes.post('/:id/status',async c=>{
  if(d.status==='consultation_done')return c.json({error:'Finalize the linked consultation in the doctor workspace first'},409);
  if(v.version!==d.version||!transitions[v.status]?.includes(d.status))return c.json({error:'Appointment changed or invalid status transition'},409);
  const day=dayOf(),now=new Date().toISOString();
+ if(d.status==='waiting'&&!await db.prepare("SELECT id FROM patients WHERE hospital_id=? AND id=? AND registration_state='verified'").bind(h,v.patient_id).first())return c.json({error:'Verify the website patient identity before check-in'},409);
  if(d.status==='waiting'&&v.visit_day!==day)return c.json({error:'Check-in is available on the appointment date. Reschedule if needed.'},409);
  if(d.status==='no_show'&&now<v.ends_at)return c.json({error:'Mark no-show only after the appointment has ended'},409);
  if(['cancelled','no_show'].includes(d.status)&&!d.reason)return c.json({error:'Enter a reason'},400);

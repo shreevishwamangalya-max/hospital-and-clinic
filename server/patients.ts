@@ -25,12 +25,12 @@ const searchSchema=z.object({query:z.string().trim().max(200).default(''),page:z
 const normalized=(s:string)=>nameKey(s);
 function like(s:string){return '%'+s.replace(/[\\%_]/g,c=>'\\'+c)+'%'}
 const match='(name_key=? OR (phone_key<>\'\' AND phone_key=?))';
-async function candidates(db:D1Database,hospital:string,name:string,number:string,except:string){return (await db.prepare('SELECT '+summary+' FROM patients WHERE hospital_id=? AND id<>? AND '+match+' ORDER BY full_name,id LIMIT 10').bind(hospital,except,name,number).all()).results}
-async function read(db:D1Database,hospital:string,id:string){return db.prepare('SELECT '+columns+' FROM patients WHERE hospital_id=? AND id=?').bind(hospital,id).first()}
+async function candidates(db:D1Database,hospital:string,name:string,number:string,except:string){return (await db.prepare('SELECT '+summary+' FROM patients WHERE hospital_id=? AND id<>? AND registration_state=\'verified\' AND '+match+' ORDER BY full_name,id LIMIT 10').bind(hospital,except,name,number).all()).results}
+async function read(db:D1Database,hospital:string,id:string){return db.prepare('SELECT '+columns+' FROM patients WHERE hospital_id=? AND id=? AND registration_state=\'verified\'').bind(hospital,id).first()}
 function errors(result:{error:{issues:{message:string}[]}}){return {error:result.error.issues[0]?.message||'Check the patient details'}}
 patientRoutes.get('/',async c=>{
- const items=(await c.env.DB.prepare('SELECT '+columns+' FROM patients WHERE hospital_id=? ORDER BY created_at DESC,id DESC LIMIT 200').bind(c.get('hospitalId')).all()).results;
- const count=await c.env.DB.prepare('SELECT count(*) AS total FROM patients WHERE hospital_id=?').bind(c.get('hospitalId')).first<{total:number}>();
+ const items=(await c.env.DB.prepare('SELECT '+columns+' FROM patients WHERE hospital_id=? AND registration_state=\'verified\' ORDER BY created_at DESC,id DESC LIMIT 200').bind(c.get('hospitalId')).all()).results;
+ const count=await c.env.DB.prepare('SELECT count(*) AS total FROM patients WHERE hospital_id=? AND registration_state=\'verified\'').bind(c.get('hospitalId')).first<{total:number}>();
  return c.json({items,total:count?.total??0});
 });
 patientRoutes.post('/search',async c=>{
@@ -38,7 +38,7 @@ patientRoutes.post('/search',async c=>{
  const {query,page,limit}=input.data;const q=normalized(query);const digits=phoneKey(query);
  const predicates:string[]=[];const params:string[]=[];
  if(q){predicates.push("name_key LIKE ? ESCAPE '\\'","lower(mrn) LIKE ? ESCAPE '\\'");params.push(like(q),like(q));if(/^[+0-9 ()-]+$/.test(query)&&digits){predicates.push("phone_key LIKE ? ESCAPE '\\'");params.push(like(digits));}}
- const where='hospital_id=?'+(predicates.length?' AND ('+predicates.join(' OR ')+')':'');
+ const where="hospital_id=? AND registration_state='verified'"+(predicates.length?' AND ('+predicates.join(' OR ')+')':'');
  const binds=[c.get('hospitalId'),...params];
  const items=(await c.env.DB.prepare('SELECT '+summary+' FROM patients WHERE '+where+' ORDER BY '+(q?'name_key ASC,id ASC':'created_at DESC,id DESC')+' LIMIT ? OFFSET ?').bind(...binds,limit+1,(page-1)*limit).all()).results;
  return c.json({items:items.slice(0,limit),page,has_more:items.length>limit});
@@ -65,12 +65,12 @@ patientRoutes.post('/',async c=>{
 patientRoutes.put('/:id',async c=>{
  const input=updateSchema.safeParse(await c.req.json());if(!input.success)return c.json(errors(input),400);
  const p=input.data,db=c.env.DB,h=c.get('hospitalId'),id=c.req.param('id'),n=nameKey(p.full_name),ph=phoneKey(p.phone||'');
- const old=await db.prepare('SELECT version,name_key,phone_key,age_years,age_recorded_on FROM patients WHERE hospital_id=? AND id=?').bind(h,id).first<{version:number,name_key:string,phone_key:string,age_years:number|null,age_recorded_on:string|null}>();
+ const old=await db.prepare('SELECT version,name_key,phone_key,age_years,age_recorded_on FROM patients WHERE hospital_id=? AND id=? AND registration_state=\'verified\'').bind(h,id).first<{version:number,name_key:string,phone_key:string,age_years:number|null,age_recorded_on:string|null}>();
  if(!old)return c.json({error:'Patient not found'},404);
  if(old.version!==p.version)return c.json({error:'This patient was updated elsewhere. Reopen the record before editing.',code:'STALE_RECORD'},409);
  const identityChanged=old.name_key!==n||old.phone_key!==ph;
  const ageDate=p.age_years===null?null:(p.age_years===old.age_years?old.age_recorded_on||new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,10));
- const changed=await db.prepare('UPDATE patients SET full_name=?,phone=?,birth_date=?,sex=?,address=?,age_years=?,age_recorded_on=?,emergency_name=?,emergency_phone=?,name_key=?,phone_key=?,duplicate_reason=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND id=? AND version=? AND (?=0 OR ? IS NOT NULL OR NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=? AND id<>? AND '+match+'))')
+ const changed=await db.prepare('UPDATE patients SET full_name=?,phone=?,birth_date=?,sex=?,address=?,age_years=?,age_recorded_on=?,emergency_name=?,emergency_phone=?,name_key=?,phone_key=?,duplicate_reason=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE hospital_id=? AND id=? AND registration_state=\'verified\' AND version=? AND (?=0 OR ? IS NOT NULL OR NOT EXISTS(SELECT 1 FROM patients WHERE hospital_id=? AND id<>? AND '+match+'))')
  .bind(p.full_name,p.phone,p.birth_date,p.sex,p.address,p.age_years,ageDate,p.emergency_name,p.emergency_phone,n,ph,p.duplicate_reason,h,id,p.version,identityChanged?1:0,p.duplicate_reason,h,id,n,ph).run();
  if(!changed.meta.changes){
   const latest=await read(db,h,id);if(latest?.version!==p.version)return c.json({error:'This patient was updated elsewhere. Reopen the record.',code:'STALE_RECORD'},409);

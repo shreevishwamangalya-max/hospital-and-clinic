@@ -125,4 +125,18 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM staff_access_log WHERE id='log1'")
 
+    def test_website_booking_atomic_review(self):
+        self.db.execute("INSERT INTO doctors(id,hospital_id,name,name_key,public_bookable) VALUES('webdoc','demo-clinic','Synthetic','synthetic',1)")
+        self.db.execute("INSERT INTO doctor_days(hospital_id,doctor_id,day,opens_at,closes_at,slot_minutes) VALUES('demo-clinic','webdoc','2031-01-01','09:00','10:00',30)")
+        self.db.execute("INSERT INTO patients(id,hospital_id,mrn,full_name,registration_state) VALUES('webp','demo-clinic','WEBP','Synthetic','website_pending')")
+        self.db.execute("INSERT INTO appointments(id,hospital_id,patient_id,doctor_id,doctor_name,starts_at,ends_at,visit_day,booking_source) VALUES('weba','demo-clinic','webp','webdoc','Synthetic','2031-01-01T03:30:00.000Z','2031-01-01T04:00:00.000Z','2031-01-01','website')")
+        self.db.execute("INSERT INTO website_bookings(id,hospital_id,appointment_id,original_patient_id,request_id,request_hash,service_slug) VALUES('wb','demo-clinic','weba','webp','r','h','consultation')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE appointments SET status='waiting' WHERE id='weba'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO payment_invoices(id,hospital_id,kind,reference_id,patient_id,amount_paise) VALUES('wi','demo-clinic','consultation','weba','webp',100)")
+        self.db.execute("UPDATE website_bookings SET review_state='verified',review_patient_id='webp',review_actor='synthetic',review_reason='Verified directly',review_version=1,reviewed_at=CURRENT_TIMESTAMP WHERE id='wb'")
+        self.assertEqual(self.db.execute("SELECT registration_state FROM patients WHERE id='webp'").fetchone(),('verified',))
+        self.assertEqual(self.db.execute("SELECT version FROM appointments WHERE id='weba'").fetchone(),(2,))
+
 if __name__=='__main__': unittest.main()
