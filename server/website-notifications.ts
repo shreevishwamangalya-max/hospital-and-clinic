@@ -1,9 +1,10 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import type {Identity} from './auth';
+import type {PublicBindings} from './public-booking';
 export type NotificationBindings={DB:D1Database;APP_ENV:string;BOOTSTRAP_HOSPITAL_ID:string;ALLOW_SYNTHETIC_TOKEN?:string;NOTIFICATION_MODE?:string;NOTIFICATION_TEST_RECIPIENTS?:string;RESEND_API_KEY?:string;NOTIFICATION_FROM_EMAIL?:string;META_ACCESS_TOKEN?:string;META_PHONE_NUMBER_ID?:string;META_GRAPH_VERSION?:string;META_APP_SECRET?:string;META_VERIFY_TOKEN?:string;META_NOTIFICATION_TEMPLATES?:string;TWILIO_ACCOUNT_SID?:string;TWILIO_AUTH_TOKEN?:string;TWILIO_MESSAGING_SERVICE_SID?:string;SMS_APPROVED_TEMPLATES?:string};
 type Env={Bindings:NotificationBindings;Variables:{hospitalId:string;identity:Identity}};
-type PubEnv={Bindings:NotificationBindings};
+type PubEnv={Bindings:PublicBindings};
 type Channel='email'|'whatsapp'|'sms';
 type Event='confirmed'|'payment'|'rescheduled'|'cancelled'|'reminder'|'late_payment';
 type Job={id:string;hospital_id:string;booking_id:string;event:Event;starts_at:string;amount_paise:number|null;attempts:number;expires_at:number;channel:Channel;destination:string;claim_id:string;provider_id:string|null};
@@ -99,7 +100,7 @@ export function registerNotificationOptout(app:Hono<PubEnv>,rate:(c:Context<PubE
  const p=z.object({code:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict().safeParse(await c.req.json());if(!p.success)return c.json({error:'Invalid code'},404);
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.data.code))),n=>n.toString(16).padStart(2,'0')).join('');
  const key=await c.env.DB.prepare("SELECT booking_id FROM website_manage_keys WHERE hospital_id=? AND token_hash=? AND expires_at>?").bind(c.env.BOOTSTRAP_HOSPITAL_ID,digest,new Date().toISOString()).first<{booking_id:string}>();if(!key)return c.json({error:'Invalid or expired code'},404);
- await c.env.DB.prepare("UPDATE website_notification_consent SET revoked_at=CURRENT_TIMESTAMP,revoked_by='website-capability' WHERE hospital_id=? AND booking_id=? AND revoked_at IS NULL").bind(c.env.BOOTSTRAP_HOSPITAL_ID,key.booking_id).run();return c.json({ok:true});
+ await c.env.DB.prepare("UPDATE website_notification_consent SET revoked_at=CURRENT_TIMESTAMP,revoked_by='website-capability' WHERE hospital_id=? AND booking_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM website_manage_keys k WHERE k.booking_id=website_notification_consent.booking_id AND k.token_hash=? AND k.expires_at>?)").bind(c.env.BOOTSTRAP_HOSPITAL_ID,key.booking_id,digest,new Date().toISOString()).run();return c.json({ok:true});
  });
 }
 export const notificationWebhooks=new Hono<{Bindings:NotificationBindings}>();
