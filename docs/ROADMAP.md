@@ -81,3 +81,6 @@ See DOCUMENTS.md: patient-scoped upload and viewer, original-byte preservation, 
 
 ## Live and payments
 See PAYMENTS-LIVE.md: clinic-scoped WebSockets and Cashfree sandbox payment links, QR, verified receipts and collection reports. Merchant sandbox validation and live authorization remain pending.
+
+## Staff access expansion
+See STAFF.md: invitation enrollment, mandatory TOTP, secure session cookies, role checks, assigned clinician author linkage, revocation and access audit. Production security review and recovery remain pending.

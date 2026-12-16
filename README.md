@@ -1,25 +1,15 @@
 # CareDesk — hospital and clinic management
 
-**Development foundation only. Do not use real patient data.**
+**Development preview only. Never use real patient data. Production remains blocked.**
 
-This is the dedicated Cloudflare-first clinic management repository. No dependency on other projects.
-
-## Product scope
-- Reception: patients, unique MRN, appointments, queue and payments (Cashfree is planned, not yet integrated).
-- Doctors: continuous visit history, medical PDFs (planned), handwritten medication notepad and consultation notes.
-- Pharmacy: incoming medication orders, clarification, batch/expiry stock (future), billing (future).
-- Admin: staff, reports and clinic-level permissions (future).
-- Patients: QR self-booking and secure record access (future).
-
-## Implemented in the first cut
-A responsive React user interface for the main roles; initial Hono/Workers API; tenant-scoped D1 schema for patients, visits, appointments, orders, medicines, and audit events; separate R2 storage for handwritten note strokes.
-
-## Not production ready
-Before clinical use: individual MFA staff accounts, authorization matrix, controlled clinical signing, readable pharmacy notes, robust patient-document storage, stock ledger, Cashfree signed webhooks, complete audit trails, backups and restore tests, privacy review, and security testing.
+Cloudflare Workers, D1, R2 and Durable Objects; React/TypeScript frontend. Core workflows include patient registration/search, appointments and queues, digital clinical notebook, medicine prescriptions, pharmacy inventory and bills, historical PDFs, live notifications, mock-tested Cashfree sandbox integration, and individual MFA staff access.
 
 ## Local setup
-`npm install`, create Cloudflare D1 and R2 resources, replace placeholder bindings in `wrangler.jsonc`, and apply migrations. Generate a test token and store only its SHA-256 hash in `.dev.vars` as `AUTH_TOKEN_HASH`. Set `BOOTSTRAP_HOSPITAL_ID=demo-clinic` and `APP_ENV=development`. The prototype token is deliberately blocked in production.
+1. Install dependencies: `npm install`.
+2. Apply local migrations: `npx wrangler d1 migrations apply DB --local`.
+3. Set `APP_ENV=development`, `BOOTSTRAP_HOSPITAL_ID=demo-clinic` and a privately generated 32-byte hex `STAFF_MFA_KEY` in an ignored `.dev.vars` file. Never commit secrets.
+4. Run `node scripts/bootstrap-staff.mjs demo-clinic admin "Clinic administrator"`. Privately run the generated SQL against the local D1 database using `npx wrangler d1 execute DB --local --command ...`. Keep the one-time invitation private. Do not log it in shared systems.
+5. `npm run build`, then `npx wrangler dev`. Accept the invitation and configure an authenticator app.
+6. `npm test`, `python3 tests/schema_test.py`, `npm run test:e2e` for automated synthetic testing. CI explicitly enables a synthetic-only bearer token; leave it disabled for staff previews.
 
-Run `npm run build` and `npx wrangler dev` for an integrated preview. For standalone UI layout testing run `npm run dev`. See `docs/ROADMAP.md`.
-
-The roadmap and security release gates are tracked in this repository. Do not commit patient data, live credentials, or medical documents.
+See [Staff setup](docs/STAFF.md), [Security](docs/SECURITY.md), [Roadmap](docs/ROADMAP.md), [Payments](docs/PAYMENTS-LIVE.md), and [Production audit](docs/PRODUCTION-AUDIT.md). All production authorization, clinical validation, provider acceptance, retention and recovery gates must be satisfied before rollout.

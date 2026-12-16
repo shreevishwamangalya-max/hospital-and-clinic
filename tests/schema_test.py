@@ -109,4 +109,20 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE payment_invoices SET amount_paise=1 WHERE id='i1'")
 
+    def test_staff_last_admin_and_session_scope(self):
+        self.db.execute("INSERT INTO hospitals(id,name) VALUES('other','Synthetic other')")
+        self.db.execute("INSERT INTO staff_accounts(id,hospital_id,username,display_name,role,state) VALUES('a1','demo-clinic','admin1','Synthetic Admin','admin','active')")
+        self.db.execute("INSERT INTO staff_sessions(id,hospital_id,staff_id,expires,last_seen) VALUES('s1','demo-clinic','a1',9999999999,1)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO staff_sessions(id,hospital_id,staff_id,expires,last_seen) VALUES('bad','other','a1',9999999999,1)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE staff_accounts SET state='disabled' WHERE id='a1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE staff_accounts SET role='doctor' WHERE id='a1'")
+        self.db.execute("UPDATE staff_accounts SET version=version+1 WHERE id='a1'")
+        self.assertEqual(self.db.execute("SELECT revoked FROM staff_sessions WHERE id='s1'").fetchone(),(1,))
+        self.db.execute("INSERT INTO staff_access_log(id,hospital_id,actor_id,operation,route,status) VALUES('log1','demo-clinic','a1','request','/api/staff',0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM staff_access_log WHERE id='log1'")
+
 if __name__=='__main__': unittest.main()
