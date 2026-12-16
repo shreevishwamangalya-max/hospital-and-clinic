@@ -1,16 +1,12 @@
 import {Hono} from 'hono';
 import type {Identity} from './auth';
-export const canonicalOrigin='https://shreevishwamangalyaayurveda.com';
+import {canonicalOrigin,indexable,releaseApproved} from './seo-policy';
+export {releaseApproved} from './seo-policy';
 export type SeoBindings={DB:D1Database;ASSETS:Fetcher;APP_ENV:string;BOOTSTRAP_HOSPITAL_ID:string;WEBSITE_INDEX_MODE?:string};
 type Env={Bindings:SeoBindings;Variables:{hospitalId:string;identity:Identity}};
 type Row={kind:string;slug:string;visibility:'publish'|'withdraw';title:string|null;summary:string|null;revision:number|null};
 type Entry={route:string;title:string;description:string;image:string|null};
 type Manifest={pages:Entry[];imageBytes:number;pageBytes:number;maxPageBytes:number;routes:number};
-const excluded=new Set(['/appointment','/manage-appointment','/styleguide','/404']);
-const key=(v:{kind:string;slug:string})=>v.kind+':'+v.slug;
-const valid=(p:string)=>/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(p);
-const indexable=(p:string)=>valid(p)&&!excluded.has(p)&&!/^\/(?:staff|admin|api|site-pages)(?:\/|$)/.test(p)&&(!p.startsWith('/updates/')||/^\/updates\/(?:article|treatment|package)\/[a-z0-9-]+$/.test(p));
-export function releaseApproved(env:SeoBindings,url:string){return env.APP_ENV==='production'&&env.WEBSITE_INDEX_MODE==='approved'&&new URL(url).origin===canonicalOrigin&&!!env.BOOTSTRAP_HOSPITAL_ID}
 const canon=(p:string)=>new URL(p,canonicalOrigin).href;
 const xml=(v:string)=>v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 async function manifest(env:SeoBindings,requestUrl:string){const r=await env.ASSETS.fetch(new Request(new URL('/site-pages/seo-manifest.json',requestUrl)));if(!r.ok)throw Error('SEO manifest unavailable');return await r.json() as Manifest}

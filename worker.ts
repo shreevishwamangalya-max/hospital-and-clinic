@@ -29,7 +29,7 @@ const compare=(a:string,b:string)=>{let difference=a.length^b.length;for(let i=0
 const regularLimit=bodyLimit({maxSize:2500000,onError:c=>c.json({error:'Request too large'},413)});
 const documentLimit=bodyLimit({maxSize:11000000,onError:c=>c.json({error:'PDF exceeds upload limit'},413)});
 app.use('/api/*',(c,next)=>c.req.method==='POST'&&/^\/api\/documents\/patients\/[^/]+$/.test(c.req.path)?documentLimit(c,next):regularLimit(c,next));
-app.use('/api/*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next()});
+app.use('/api/*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');c.header('X-Robots-Tag','noindex, nofollow, noarchive');await next()});
 app.post('/api/cashfree/webhook',cashfreeWebhook);
 app.route('/api/notification-webhooks',notificationWebhooks);
 app.route('/api/auth',authRoutes);
@@ -94,7 +94,7 @@ app.get('/robots.txt',c=>robotsResponse(c.env,c.req.url));
 app.get('/sitemap.xml',c=>sitemapResponse(c.env,c.req.url));
 app.get('*',async c=>{
  const path=c.req.path;
- if(/^\/(?:assets|pdf-assets|site-media)\//.test(path)||path==='/site.css'||path==='/site.js'){
+ if(/^\/(?:assets|pdf-assets|site-media)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(path)&&!path.split('/').some(s=>s==='.'||s==='..')||path==='/site.css'||path==='/site.js'){
   const asset=await c.env.ASSETS.fetch(c.req.raw),headers=new Headers(asset.headers);
   headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex');headers.set('Cache-Control',asset.ok?(/^\/assets\/[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{6,}\.[a-zA-Z0-9]+$/.test(path)?'public, max-age=31536000, immutable':'public, max-age=86400, must-revalidate'):'no-store');
   return new Response(asset.body,{status:asset.status,headers});

@@ -17,3 +17,6 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 @media(max-width:760px){html{scroll-padding-top:90px;scroll-padding-bottom:90px}.mobile-actions>a{min-height:44px}.menu-toggle{min-width:44px;min-height:44px}.header-row{min-width:0}#inquiry-challenge{max-width:100%;overflow:auto}}
 @media(max-width:360px){.mobile-actions{position:static}.hero-caption,.photo-label{padding:10px;left:8px;right:8px;bottom:8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:hover{transform:none}}
+
+/* Intrinsic image attributes reserve space without fixing an oversized rendered height. */
+.hero-photo,.portrait,.detail-photo,.article-photo{height:auto}.card-photo{object-fit:cover}
