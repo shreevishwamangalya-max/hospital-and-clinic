@@ -13,3 +13,6 @@ Cloudflare Workers, D1, R2 and Durable Objects; React/TypeScript frontend. Core 
 6. `npm test`, `python3 tests/schema_test.py`, `npm run test:e2e` for automated synthetic testing. CI explicitly enables a synthetic-only bearer token; leave it disabled for staff previews.
 
 See [Staff setup](docs/STAFF.md), [Security](docs/SECURITY.md), [Roadmap](docs/ROADMAP.md), [Payments](docs/PAYMENTS-LIVE.md), and [Production audit](docs/PRODUCTION-AUDIT.md). All production authorization, clinical validation, provider acceptance, retention and recovery gates must be satisfied before rollout.
+
+## Unified website migration
+See [ten-part integration plan](docs/WEBSITE-MERGE-10-PARTS.md). The staff workspace also has an explicit `/staff` entry. Imported website source content is staged, not deployed. No patient portal or patient login is planned.

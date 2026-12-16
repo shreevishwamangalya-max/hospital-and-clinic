@@ -6,7 +6,10 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*"
+      "/api/*",
+      "/staff",
+      "/staff/*",
+      "/robots.txt"
     ]
   },
   "d1_databases": [

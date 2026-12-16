@@ -13,7 +13,7 @@ import {authRoutes,staffRoutes,authenticate,audit,sameOrigin,type Identity,type 
 import {permits} from './server/permissions';
 export {LiveHub};
 
-type Env={Bindings:AuthBindings & {DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
+type Env={Bindings:AuthBindings & {ASSETS:Fetcher;DB:D1Database;DOCUMENTS:R2Bucket;APP_ENV:string;AUTH_TOKEN_HASH:string;BOOTSTRAP_HOSPITAL_ID:string;LIVE:DurableObjectNamespace;CASHFREE_CLIENT_ID?:string;CASHFREE_CLIENT_SECRET?:string;CASHFREE_MODE?:string;PUBLIC_BASE_URL?:string;CASHFREE_TEST_MOCK?:string},Variables:{hospitalId:string;identity:Identity}};
 const app=new Hono<Env>();
 const uuid=()=>crypto.randomUUID();
 async function parse<T>(req:Request,schema:z.ZodType<T>):Promise<T>{const raw=await req.json();return schema.parse(raw)}
@@ -59,4 +59,15 @@ app.route('/api/prescriptions', prescriptionRoutes);
 app.route('/api/pharmacy/orders', orderRoutes);
 app.route('/api/pharmacy', inventoryRoutes);
 app.route('/api/documents', documentRoutes);
+// Transitional staff entry; root stays unchanged until public website is ported.
+app.get('/staff',async c=>{
+ const upstream=await c.env.ASSETS.fetch(new Request(new URL('/',c.req.url),{method:'GET'}));
+ const headers=new Headers(upstream.headers);
+ headers.set('Cache-Control','private, no-store');
+ headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
+ headers.set('X-Content-Type-Options','nosniff');
+ return new Response(upstream.body,{status:upstream.status,headers});
+});
+app.get('/staff/',c=>c.redirect('/staff',308));
+app.get('/robots.txt',c=>new Response('User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}}));
 export default app;

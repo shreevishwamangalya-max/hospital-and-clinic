@@ -1,0 +1,104 @@
+{
+  "sourceArchive": "shreevishwamangalya-main.zip",
+  "archiveSha256": "343ac847aa8eab3f12e27cb5fec7a26fc0d6c877bcdac13808892518b7310476",
+  "sourceCommit": "ca85c0676b9bb6448857d11c551c92b7d2493f59",
+  "sourceFiles": 245,
+  "nonAdminPageTemplates": 25,
+  "publicImages": 31,
+  "sourceContent": [
+    {
+      "path": "content/about.ts",
+      "gitBlobSha": "8df6c1555cf8349bf6b557878d611150156d18c0",
+      "bytes": 761
+    },
+    {
+      "path": "content/blog.ts",
+      "gitBlobSha": "01a627f25c948de845ef26cae32e2ca8187baab0",
+      "bytes": 60148
+    },
+    {
+      "path": "content/conditions.ts",
+      "gitBlobSha": "7491a7d6a1d78f0d0a41f36d2af446807c42c0ac",
+      "bytes": 28409
+    },
+    {
+      "path": "content/doctor.ts",
+      "gitBlobSha": "ea20842033c8c8c2e27e752aa97f527b54a2b5e6",
+      "bytes": 940
+    },
+    {
+      "path": "content/faqs.ts",
+      "gitBlobSha": "efa901e759576305a4be51c3a056f02b27419f0a",
+      "bytes": 14740
+    },
+    {
+      "path": "content/gallery.ts",
+      "gitBlobSha": "897cfc0e3d5fa8c5fd26012bbb3d7a42ee4bb709",
+      "bytes": 841
+    },
+    {
+      "path": "content/locations.ts",
+      "gitBlobSha": "6addefb366c1d646a6840d870a450d588b7fceae",
+      "bytes": 15628
+    },
+    {
+      "path": "content/notices.ts",
+      "gitBlobSha": "e7f2a0434f4dfee921018dd72fcc587f6798c46d",
+      "bytes": 304
+    },
+    {
+      "path": "content/packages.ts",
+      "gitBlobSha": "9b584e3c981767f037675e275d78714a42b9cc79",
+      "bytes": 2182
+    },
+    {
+      "path": "content/services.ts",
+      "gitBlobSha": "92625438ac0ad1ee5463bf41fc7531e3f97feb1d",
+      "bytes": 25177
+    },
+    {
+      "path": "lib/site.ts",
+      "gitBlobSha": "005557f7276c56d4fb363166f84e5a4535c1dd70",
+      "bytes": 4421
+    },
+    {
+      "path": "types/index.ts",
+      "gitBlobSha": "7e16e60f3ac0737828f89fb76beed3e1e83fe8d9",
+      "bytes": 2398
+    }
+  ],
+  "pageTemplates": [
+    "/",
+    "/about",
+    "/appointment",
+    "/ayurveda-vs-allopathy",
+    "/ayurvedic-treatment-mumbai",
+    "/best-ayurvedic-clinic-india",
+    "/best-ayurvedic-clinic-mumbai",
+    "/best-panchakarma-centre-india",
+    "/blog",
+    "/blog/[slug]",
+    "/conditions",
+    "/conditions/[slug]",
+    "/contact",
+    "/doctor",
+    "/gallery",
+    "/locations",
+    "/locations/[area]",
+    "/packages",
+    "/panchakarma-treatment-mumbai",
+    "/privacy-policy",
+    "/styleguide",
+    "/terms",
+    "/testimonials",
+    "/treatments",
+    "/treatments/[slug]"
+  ],
+  "heldBack": [
+    {
+      "path": "content/testimonials.ts",
+      "reason": "Named health testimonials require verified public-use permissions; retain original privately."
+    }
+  ],
+  "releaseState": "source-intake-only"
+}

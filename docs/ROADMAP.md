@@ -84,3 +84,6 @@ See PAYMENTS-LIVE.md: clinic-scoped WebSockets and Cashfree sandbox payment link
 
 ## Staff access expansion
 See STAFF.md: invitation enrollment, mandatory TOTP, secure session cookies, role checks, assigned clinician author linkage, revocation and access audit. Production security review and recovery remain pending.
+
+## Unified public website + clinic management
+See WEBSITE-MERGE-10-PARTS.md. This replaces the patient-record portal scope with public no-login booking and appointment-specific management. Part 1 imports verified source content and establishes the staff route; Parts 2–10 cover full public site, booking, offers/payments, secure appointment changes, admin, communications, SEO, migration and release.
