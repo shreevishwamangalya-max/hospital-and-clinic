@@ -19,8 +19,8 @@ const allowed=(e:AuthBindings)=>e.APP_ENV==='development'&&!!e.BOOTSTRAP_HOSPITA
 const mfaReady=(e:AuthBindings)=>allowed(e)&&/^[a-f0-9]{64}$/i.test(e.STAFF_MFA_KEY||'');
 export const syntheticEnabled=(e:AuthBindings)=>allowed(e)&&e.ALLOW_SYNTHETIC_TOKEN==='synthetic-tests-only'&&!!e.AUTH_TOKEN_HASH;
 function secureCookie(c:Context<Env>,value:string,age:number){const secure=new URL(c.req.url).protocol==='https:';c.header('Set-Cookie',cookie+'='+value+'; Path=/api; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''))}
-export function sameOrigin(c:Context<Env>){const u=new URL(c.req.url);return (u.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(u.hostname))&&c.req.header('Origin')===u.origin}
-function cookieValue(c:Context<Env>){return c.req.header('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)||''}
+export function sameOrigin<E extends Env>(c:Context<E>){const u=new URL(c.req.url);return (u.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(u.hostname))&&c.req.header('Origin')===u.origin}
+function cookieValue<E extends Env>(c:Context<E>){return c.req.header('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)||''}
 async function pbkdf(p:string,salt:string){const key=await crypto.subtle.importKey('raw',encoder.encode(p),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:fromHex(salt),iterations:600000},key,256))}
 async function encrypt(e:AuthBindings,secret:string,staff:string){const key=await crypto.subtle.importKey('raw',fromHex(e.STAFF_MFA_KEY!),{name:'AES-GCM'},false,['encrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(staff)},key,encoder.encode(secret));return hex(iv)+':'+hex(cipher)}
 async function decrypt(e:AuthBindings,value:string,staff:string){const [iv,data]=value.split(':');const key=await crypto.subtle.importKey('raw',fromHex(e.STAFF_MFA_KEY!),{name:'AES-GCM'},false,['decrypt']);return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:fromHex(iv),additionalData:encoder.encode(staff)},key,fromHex(data)))}
@@ -32,7 +32,7 @@ async function throttle(c:Context<Env>,user:string){const h=c.env.BOOTSTRAP_HOSP
 export async function audit(db:D1Database,i:Identity,operation:string,route:string,status:number){await db.prepare('INSERT INTO staff_access_log(id,hospital_id,actor_id,operation,route,status) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),i.hospital_id,i.id,operation,route,status).run()}
 function publicIdentity(i:Identity){return {id:i.id,username:i.username,display_name:i.display_name,role:i.role,doctor_id:i.doctor_id,doctor_name:i.doctor_name}}
 async function session(c:Context<Env>,i:Account){const token=random(32),hash=await sha(token),t=now();const r=await c.env.DB.prepare("INSERT INTO staff_sessions(id,hospital_id,staff_id,expires,last_seen) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM staff_accounts WHERE id=? AND hospital_id=? AND state='active' AND version=?)").bind(hash,i.hospital_id,i.id,t+8*3600,t,i.id,i.hospital_id,i.version).run();if(!r.meta.changes)return c.json({error:'Account changed; sign in again'},409);secureCookie(c,token,8*3600);await audit(c.env.DB,i,'login','/api/auth/login',200);return c.json({identity:publicIdentity(i)})}
-export async function authenticate(c:Context<Env>):Promise<Identity|null>{
+export async function authenticate<E extends Env>(c:Context<E>):Promise<Identity|null>{
  if(!allowed(c.env))return null;const u=new URL(c.req.url);if(u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))return null;
  const raw=cookieValue(c);
  if(raw&&/^[a-f0-9]{64}$/.test(raw)&&mfaReady(c.env)){
